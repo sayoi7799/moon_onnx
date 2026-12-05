@@ -26,6 +26,24 @@ runs on the **js**, **wasm-gc** and **native** backends.
 | [OJII3/onnxruntime_web](https://github.com/OJII3/onnxruntime_web) | Bindings to onnxruntime-web; browser only | Same as above; no JavaScript or WASM runtime to ship alongside |
 | [QUHONGYE-gif/modelhub](https://github.com/QUHONGYE-gif/modelhub) | Contains a pure-MoonBit ONNX executor with 11 operators (Gemm, MatMul, Add, Relu, ...) for small fully-connected models | 46 operators including convolution, pooling, normalization and shape operators. Runs CNNs such as ResNet-18. Handles operator versions from opset 1 to 25, and is measured against the official backend tests |
 | soehi/moonlm, majikxu/laya, ... | Inference hand-written for one specific model architecture | Reads any ONNX file whose operators are in the supported set |
+| [matrixlt/onnx](https://github.com/matrixlt/moon-onnx) | Also a pure-MoonBit ONNX engine (native, wasm, wasm-gc, js). According to its README: 45 operators including LSTM, Resize, LayerNormalization and quantized ops, opset 6–18, float16/int8, a V128 SIMD backend, buffer pooling, and an AOT compiler that turns a model into MoonBit source | See below |
+
+**moon_onnx vs matrixlt/onnx.** The two projects overlap: both read standard
+ONNX files in pure MoonBit on several backends. matrixlt/onnx focuses on
+speed and breadth: SIMD kernels, ahead-of-time compilation, and quantized
+and recurrent operators, which moon_onnx does not have. moon_onnx focuses on
+verifiable correctness:
+
+- The official ONNX backend tests run inside `moon test` on all three
+  backends, and the per-operator results are published below.
+- Operator semantics are resolved per version, from opset 1 to opset 25,
+  using tables generated from `onnx.defs`.
+- Every unsupported operator, attribute or dtype is rejected at load time,
+  naming the node.
+
+We have not yet run matrixlt/onnx against the same official tests and models;
+that comparison is planned and will be added here. Until then, the feature
+list above is taken from its README, not from our measurements.
 
 ## Usage
 
