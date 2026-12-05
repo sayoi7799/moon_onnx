@@ -1,0 +1,17 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "sayoi7799/moon_onnx/web/demo"
+
+// Values
+pub fn describe(Int32) -> Unit
+
+pub fn load_model(Int32) -> Int32
+
+pub fn run_model(Int32, Int32, Int32, Int32, Int32) -> Int32
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

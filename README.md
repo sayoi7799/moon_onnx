@@ -50,6 +50,32 @@ invalid input: input 'Input3' dimension 2 must be 28, got 27 (shape [1,1,27,28])
 decode error: protobuf decode error at byte 3 (model.graph): length-delimited field of 9 bytes exceeds remaining 2 bytes
 ```
 
+### Browser demo
+
+**https://sayoi7799.github.io/moon_onnx/**: handwritten-digit recognition
+(MNIST) and image classification (SqueezeNet 1.1, ImageNet labels). The
+runtime is compiled to wasm-gc (a 190 KB module) and everything is computed in
+the page; nothing is uploaded, and onnxruntime-web is not used. It needs a
+browser with WebAssembly GC (Chrome 119+, Firefox 120+, Safari 18.2+).
+SqueezeNet takes about 230 ms per image there.
+
+`web/demo` exposes three functions (`load_model`, `describe`, `run_model`)
+with number-only signatures. Bytes and floats are pulled from JavaScript
+through imported callbacks, so no GC objects cross the boundary.
+`web/moon_onnx.js` wraps them:
+
+```js
+import { createRuntime, topK } from "./moon_onnx.js";
+const rt = await createRuntime(await (await fetch("demo.wasm")).arrayBuffer());
+const model = rt.load(new Uint8Array(await (await fetch("mnist-12.onnx")).arrayBuffer()));
+const scores = rt.run(model, pixels /* Float32Array */, [1, 1, 28, 28]);
+```
+
+Build and serve locally (`scripts/fetch_models.py` first):
+`bash scripts/build_web.sh && python -m http.server -d _site 8000`.
+`node web/smoke_test.mjs` checks the wasm-gc build against onnxruntime's
+MNIST output. The Pages workflow runs it before every deploy.
+
 ### Command-line example
 
 ```bash
@@ -260,6 +286,7 @@ work; the MVP prioritizes correctness.
 | `vision` | Image decoding (PPM/BMP), resize/crop, ImageNet normalization, top-k (used by the examples) |
 | `fileio` | File reading for tests and the CLI (native/wasm-gc: moonbitlang/x/fs; js: Node fs) |
 | `cmd/onnx_run` | Command-line classifier |
+| `web/demo` | wasm-gc build with a number-only JS interface (browser demo) |
 | `tests/node`, `tests/models`, `tests/edge` | Official backend tests, whole-model tests, edge cases |
 
 ## Tests
@@ -332,3 +359,5 @@ Third-party data in this repository or downloaded by the scripts:
 | `testdata/images/*.pb`, `examples/chelsea.ppm`, `examples/coffee.bmp` | scikit-image sample data: astronaut and rocket (public domain), chelsea and coffee (CC0) | public domain / CC0 |
 | `testdata/mnist/digit_*.pb`, `examples/digit3.ppm` | drawn with PIL's default font by `scripts/gen_model_tests.py` | (generated) |
 | `testdata/expected/` | outputs of onnxruntime 1.31.1 | (generated) |
+| `web/synset.txt` (ImageNet class names) | ONNX Model Zoo `validated/vision/classification/synset.txt`, commit c5cae0f | Apache-2.0 |
+| `web/samples/*.jpg` | scikit-image sample data (astronaut, rocket: public domain; chelsea, coffee: CC0), downscaled | public domain / CC0 |

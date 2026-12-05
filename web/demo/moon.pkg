@@ -1,0 +1,16 @@
+// Browser demo: the runtime compiled to wasm-gc with a small primitive-typed
+// interface for JavaScript (see web/index.html).
+
+import {
+  "sayoi7799/moon_onnx/tensor",
+  "sayoi7799/moon_onnx/runtime",
+}
+
+pkgtype(kind: "foreign_library")
+
+options(
+  targets: {
+    "host_wasm.mbt": [ "wasm-gc" ],
+    "host_other.mbt": [ "not", "wasm-gc" ],
+  },
+)

@@ -1,0 +1,18 @@
+# Files left out of the mooncakes.io package (overrides .gitignore here).
+# The published module is the library (proto, tensor, ops, graph, runtime,
+# vision, fileio) and the onnx_run command; tests, test data, generators
+# and the browser demo stay in the GitHub repository.
+_build/
+target/
+.mooncakes/
+.cache/
+.claude/
+_site/
+__pycache__/
+.github/
+tests/
+testdata/
+scripts/
+web/
+examples/
+项目申报书_moon_onnx.md

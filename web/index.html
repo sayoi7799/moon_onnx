@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>moon_onnx 浏览器演示</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6a64;
+    --line: #e3e1da; --accent: #2f6f4e; --accent-soft: #e4efe8; --bar: #2f6f4e;
+    --pad-bg: #111111; --error: #a8322d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161614; --panel: #1f1f1c; --ink: #ecebe6; --muted: #9c9a92;
+      --line: #33322e; --accent: #7cc39c; --accent-soft: #24362b; --bar: #7cc39c;
+      --pad-bg: #000000; --error: #ef8a83;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.55 system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  main { max-width: 980px; margin: 0 auto; padding: 32px 16px 48px; }
+  header h1 { margin: 0 0 4px; font-size: 26px; letter-spacing: -0.01em; }
+  header p { margin: 0; color: var(--muted); max-width: 70ch; }
+  .status { margin: 16px 0 24px; font-size: 13px; color: var(--muted); }
+  .status b { color: var(--ink); font-weight: 600; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+  section {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px;
+  }
+  section h2 { margin: 0 0 2px; font-size: 17px; }
+  section .sub { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
+  .pad-wrap { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+  canvas#pad {
+    width: 224px; height: 224px; background: var(--pad-bg); border-radius: 8px;
+    touch-action: none; cursor: crosshair; display: block;
+  }
+  .preview { width: 224px; height: 224px; border-radius: 8px; object-fit: cover; background: var(--line); display: block; }
+  button, .file {
+    font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 7px; cursor: pointer;
+    border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+  }
+  button:hover, .file:hover { border-color: var(--accent); }
+  button:focus-visible, .file:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; align-items: center; }
+  .samples { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .samples img {
+    width: 52px; height: 52px; object-fit: cover; border-radius: 6px; cursor: pointer;
+    border: 2px solid transparent;
+  }
+  .samples img:hover, .samples img:focus-visible { border-color: var(--accent); outline: none; }
+  .file input { display: none; }
+  .results { flex: 1; min-width: 200px; }
+  .result { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; margin-bottom: 8px; font-size: 13px; }
+  .result .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .result .pct { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .result .track { grid-column: 1 / -1; height: 6px; background: var(--accent-soft); border-radius: 3px; }
+  .result .fill { height: 100%; background: var(--bar); border-radius: 3px; }
+  .result.top .name { font-weight: 600; }
+  .big { font-size: 56px; font-weight: 700; line-height: 1; margin: 4px 0 10px; font-variant-numeric: tabular-nums; }
+  .meta { font-size: 12px; color: var(--muted); margin-top: 10px; }
+  .error { color: var(--error); font-size: 13px; white-space: pre-wrap; }
+  details { margin-top: 24px; color: var(--muted); font-size: 13px; }
+  details code { font-size: 12px; }
+  footer { margin-top: 28px; font-size: 12px; color: var(--muted); }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>moon_onnx 浏览器演示</h1>
+    <p>纯 MoonBit 编写的 ONNX 推理运行时，编译成 wasm-gc 在浏览器里运行。模型和图片都在本机计算，不上传到服务器，也没有使用 onnxruntime-web。</p>
+  </header>
+  <div class="status" id="status" role="status">正在加载运行时…</div>
+
+  <div class="grid">
+    <section aria-labelledby="h-digit">
+      <h2 id="h-digit">手写数字识别</h2>
+      <p class="sub">MNIST（mnist-12.onnx，26 KB）。在黑色区域写一个数字，松开后自动识别。</p>
+      <div class="pad-wrap">
+        <div>
+          <canvas id="pad" width="280" height="280" aria-label="手写板"></canvas>
+          <div class="row"><button id="clear">清除</button></div>
+        </div>
+        <div class="results">
+          <div class="big" id="digit" aria-live="polite">–</div>
+          <div id="digit-results"></div>
+          <div class="meta" id="digit-meta"></div>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="h-image">
+      <h2 id="h-image">图片分类</h2>
+      <p class="sub">SqueezeNet 1.1（ImageNet 1000 类，5 MB）。选择示例图片或上传自己的图片。</p>
+      <div class="pad-wrap">
+        <div>
+          <img class="preview" id="preview" alt="待分类的图片">
+          <div class="samples" id="samples"></div>
+          <div class="row">
+            <label class="file">上传图片<input type="file" id="file" accept="image/*"></label>
+          </div>
+        </div>
+        <div class="results">
+          <div id="image-results"></div>
+          <div class="meta" id="image-meta"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <details>
+    <summary>模型信息</summary>
+    <p id="model-info"></p>
+  </details>
+
+  <footer>
+    <a href="https://github.com/sayoi7799/moon_onnx">源代码</a> ·
+    模型来自 <a href="https://github.com/onnx/models">ONNX Model Zoo</a>（MIT / Apache-2.0） ·
+    类别名称来自 ONNX Model Zoo 的 synset.txt（Apache-2.0） ·
+    示例图片来自 scikit-image（公有领域 / CC0）
+  </footer>
+</main>
+
+<script type="module">
+import { createRuntime, topK, softmax } from "./moon_onnx.js";
+
+const $ = (id) => document.getElementById(id);
+const status = $("status");
+
+function showError(where, err) {
+  where.innerHTML = "";
+  const p = document.createElement("div");
+  p.className = "error";
+  p.textContent = String(err && err.message ? err.message : err);
+  where.appendChild(p);
+}
+
+function renderBars(container, items) {
+  container.innerHTML = "";
+  items.forEach(({ label, p }, i) => {
+    const row = document.createElement("div");
+    row.className = "result" + (i === 0 ? " top" : "");
+    const name = document.createElement("span");
+    name.className = "name";
+    name.textContent = label;
+    const pct = document.createElement("span");
+    pct.className = "pct";
+    pct.textContent = (p * 100).toFixed(1) + "%";
+    const track = document.createElement("div");
+    track.className = "track";
+    const fill = document.createElement("div");
+    fill.className = "fill";
+    fill.style.width = Math.max(0.5, p * 100) + "%";
+    track.appendChild(fill);
+    row.append(name, pct, track);
+    container.appendChild(row);
+  });
+}
+
+async function fetchBytes(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
+  return new Uint8Array(await r.arrayBuffer());
+}
+
+let rt, mnist, squeeze, labels = [];
+
+async function init() {
+  if (typeof WebAssembly === "undefined") throw new Error("此浏览器不支持 WebAssembly");
+  const t0 = performance.now();
+  try {
+    rt = await createRuntime(await fetchBytes("demo.wasm"));
+  } catch (e) {
+    throw new Error("无法加载 wasm-gc 模块（需要 Chrome 119+ / Firefox 120+ / Safari 18.2+）：" + e.message);
+  }
+  mnist = rt.load(await fetchBytes("models/mnist-12.onnx"));
+  status.innerHTML = `运行时已就绪（${(performance.now() - t0).toFixed(0)} ms）。正在下载 SqueezeNet…`;
+  const [sqBytes, synset] = await Promise.all([
+    fetchBytes("models/squeezenet1.1-7.onnx"),
+    fetch("synset.txt").then((r) => r.text()),
+  ]);
+  labels = synset.trim().split("\n").map((l) => l.replace(/^n\d+\s+/, "").split(",")[0]);
+  const t1 = performance.now();
+  squeeze = rt.load(sqBytes);
+  status.innerHTML = `<b>已就绪</b> · wasm-gc 运行时 · SqueezeNet 解析和校验用时 ${(performance.now() - t1).toFixed(0)} ms`;
+  $("model-info").innerHTML =
+    `mnist-12：输入 <code>${mnist.inputName} ${mnist.dtype}[${mnist.dims}]</code>，算子 <code>${mnist.operators.join(" ")}</code><br>` +
+    `squeezenet1.1-7：输入 <code>${squeeze.inputName} ${squeeze.dtype}[${squeeze.dims}]</code>，算子 <code>${squeeze.operators.join(" ")}</code>`;
+  selectSample("chelsea");
+}
+
+// ---------------------------------------------------------------- digits
+const pad = $("pad");
+const ctx = pad.getContext("2d");
+function clearPad() {
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, pad.width, pad.height);
+  $("digit").textContent = "–";
+  $("digit-results").innerHTML = "";
+  $("digit-meta").textContent = "";
+}
+clearPad();
+let drawing = false, last = null;
+function point(e) {
+  const r = pad.getBoundingClientRect();
+  return [(e.clientX - r.left) * pad.width / r.width, (e.clientY - r.top) * pad.height / r.height];
+}
+pad.addEventListener("pointerdown", (e) => {
+  drawing = true;
+  last = point(e);
+  pad.setPointerCapture(e.pointerId);
+});
+pad.addEventListener("pointermove", (e) => {
+  if (!drawing) return;
+  const p = point(e);
+  ctx.strokeStyle = "#fff";
+  ctx.lineWidth = 22;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  ctx.moveTo(last[0], last[1]);
+  ctx.lineTo(p[0], p[1]);
+  ctx.stroke();
+  last = p;
+});
+const finish = () => {
+  if (!drawing) return;
+  drawing = false;
+  recognizeDigit();
+};
+pad.addEventListener("pointerup", finish);
+pad.addEventListener("pointercancel", finish);
+$("clear").addEventListener("click", clearPad);
+
+function recognizeDigit() {
+  if (!mnist) return;
+  // Centre the drawing in a 20x20 box inside 28x28, like MNIST.
+  const img = ctx.getImageData(0, 0, pad.width, pad.height).data;
+  let minX = pad.width, minY = pad.height, maxX = -1, maxY = -1;
+  for (let y = 0; y < pad.height; y++) {
+    for (let x = 0; x < pad.width; x++) {
+      if (img[(y * pad.width + x) * 4] > 20) {
+        minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+      }
+    }
+  }
+  if (maxX < 0) return;
+  const w = maxX - minX + 1, h = maxY - minY + 1, s = 20 / Math.max(w, h);
+  const small = document.createElement("canvas");
+  small.width = small.height = 28;
+  const sctx = small.getContext("2d");
+  sctx.fillStyle = "#000";
+  sctx.fillRect(0, 0, 28, 28);
+  sctx.imageSmoothingQuality = "high";
+  sctx.drawImage(pad, minX, minY, w, h, 14 - (w * s) / 2, 14 - (h * s) / 2, w * s, h * s);
+  const px = sctx.getImageData(0, 0, 28, 28).data;
+  const input = new Float32Array(28 * 28);
+  for (let i = 0; i < input.length; i++) input[i] = px[i * 4]; // 0..255, as in the Model Zoo samples
+  try {
+    const t = performance.now();
+    const scores = rt.run(mnist, input, [1, 1, 28, 28]);
+    const ms = performance.now() - t;
+    const probs = softmax(scores);
+    const top = topK(scores, 3);
+    $("digit").textContent = top[0];
+    renderBars($("digit-results"), top.map((k) => ({ label: `数字 ${k}`, p: probs[k] })));
+    $("digit-meta").textContent = `推理 ${ms.toFixed(1)} ms`;
+  } catch (e) {
+    showError($("digit-results"), e);
+  }
+}
+
+// ---------------------------------------------------------------- images
+const MEAN = [0.485, 0.456, 0.406], STD = [0.229, 0.224, 0.225];
+const SAMPLES = ["chelsea", "coffee", "astronaut", "rocket"];
+for (const name of SAMPLES) {
+  const im = document.createElement("img");
+  im.src = `samples/${name}.jpg`;
+  im.alt = name;
+  im.tabIndex = 0;
+  im.addEventListener("click", () => selectSample(name));
+  im.addEventListener("keydown", (e) => { if (e.key === "Enter") selectSample(name); });
+  $("samples").appendChild(im);
+}
+function selectSample(name) {
+  classifyUrl(`samples/${name}.jpg`);
+}
+$("file").addEventListener("change", (e) => {
+  const f = e.target.files[0];
+  if (f) classifyUrl(URL.createObjectURL(f));
+});
+
+function classifyUrl(url) {
+  const preview = $("preview");
+  preview.onload = () => classifyImage(preview);
+  preview.src = url;
+}
+
+function classifyImage(img) {
+  if (!squeeze) return;
+  // resize the short side to 256, centre-crop 224x224, ImageNet normalization
+  const W = img.naturalWidth, H = img.naturalHeight;
+  const s = 256 / Math.min(W, H);
+  const cw = 224 / s, ch = 224 / s;
+  const c = document.createElement("canvas");
+  c.width = c.height = 224;
+  const cx = c.getContext("2d");
+  cx.imageSmoothingQuality = "high";
+  cx.drawImage(img, (W - cw) / 2, (H - ch) / 2, cw, ch, 0, 0, 224, 224);
+  const px = cx.getImageData(0, 0, 224, 224).data;
+  const hw = 224 * 224;
+  const input = new Float32Array(3 * hw);
+  for (let i = 0; i < hw; i++) {
+    for (let k = 0; k < 3; k++) input[k * hw + i] = (px[i * 4 + k] / 255 - MEAN[k]) / STD[k];
+  }
+  $("image-meta").textContent = "计算中…";
+  // let the browser paint the preview before the (blocking) inference
+  setTimeout(() => {
+    try {
+      const t = performance.now();
+      const scores = rt.run(squeeze, input, [1, 3, 224, 224]);
+      const ms = performance.now() - t;
+      const probs = softmax(scores);
+      const top = topK(scores, 5);
+      renderBars($("image-results"), top.map((k) => ({ label: `${labels[k] ?? "class " + k}（${k}）`, p: probs[k] })));
+      $("image-meta").textContent = `推理 ${ms.toFixed(0)} ms（单线程，纯 MoonBit）`;
+    } catch (e) {
+      showError($("image-results"), e);
+    }
+  }, 30);
+}
+
+init().catch((e) => {
+  status.innerHTML = "";
+  showError(status, e);
+});
+</script>
+</body>
+</html>
