@@ -44,6 +44,13 @@ jobs:
       - name: Smoke-test the wasm-gc build in Node
         run: node web/smoke_test.mjs
 
+      - name: License notices are in the site
+        run: |
+          for f in THIRD_PARTY_NOTICES.md third-party-notices.html LICENSES/MIT-CNTK.txt                    LICENSES/Apache-2.0.txt LICENSES/ONNX-NOTICE.txt LICENSES/scikit-image-LICENSE.txt; do
+            test -s "_site/$f" || { echo "missing _site/$f"; exit 1; }
+          done
+          grep -q 'href="third-party-notices.html"' _site/index.html
+
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site

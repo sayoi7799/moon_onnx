@@ -18,7 +18,7 @@ import onnx
 from onnx import TensorProto, helper, numpy_helper
 
 sys.path.insert(0, os.path.dirname(__file__))
-from common import CACHE, ROOT, fnv1a, mbt_base64, mbt_string, write_generated  # noqa: E402
+from common import CACHE, NOTICE_MNIST, NOTICE_ONNX_TESTS, NOTICE_SEE_ALSO, ROOT, fnv1a, mbt_base64, mbt_string, write_generated  # noqa: E402
 
 DTYPE_NAME = {
     np.dtype(np.float32): "float32",
@@ -145,6 +145,7 @@ def main():
         "onnx.numpy_helper (onnx 1.22.0), numpy 2.3.5, mnist-12.onnx, onnx v1.22.0 node tests",
         ".cache/venv/Scripts/python scripts/gen_tensor_fixtures.py",
         "".join(body),
+        notice=NOTICE_MNIST + "\n" + NOTICE_ONNX_TESTS + "\n" + NOTICE_SEE_ALSO,
     )
 
 

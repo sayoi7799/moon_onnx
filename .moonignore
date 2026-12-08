@@ -2,6 +2,9 @@
 # The published module is the library (proto, tensor, ops, graph, runtime,
 # vision, fileio) and the onnx_run command; tests, test data, generators
 # and the browser demo stay in the GitHub repository.
+# Do NOT exclude THIRD_PARTY_NOTICES.md or LICENSES/: proto/ and tensor/
+# fixtures embed third-party data (mnist-12.onnx, MIT; ONNX test data,
+# Apache-2.0) whose licenses require these notices to travel with the package.
 _build/
 target/
 .mooncakes/

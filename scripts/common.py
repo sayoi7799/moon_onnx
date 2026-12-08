@@ -79,9 +79,31 @@ HEADER = (
 )
 
 
-def write_generated(path: str, script: str, source: str, command: str, body: str):
+# License notices for third-party data embedded in generated files.
+# Keep in sync with THIRD_PARTY_NOTICES.md.
+NOTICE_MNIST = (
+    "This file contains data from mnist-12.onnx (ONNX Model Zoo commit\n"
+    "c5cae0f1942c8d7727372c7b1f6b485aa39e4421), licensed under the MIT License.\n"
+    "Copyright (c) Microsoft Corporation.  All rights reserved.\n"
+    "(The Model Zoo states only \"SPDX-License-Identifier: MIT\"; this is the\n"
+    "copyright line of Microsoft CNTK, whose tutorial the model was trained with.)\n"
+    "Full license text: LICENSES/MIT-CNTK.txt\n"
+)
+NOTICE_ONNX_TESTS = (
+    "This file contains ONNX backend test data (onnx v1.22.0, commit\n"
+    "2bb50465112feca9003e1ed654d77f01ff1415ca), Copyright (c) ONNX Project\n"
+    "Contributors, licensed under the Apache License 2.0: LICENSES/Apache-2.0.txt\n"
+)
+NOTICE_SEE_ALSO = "See THIRD_PARTY_NOTICES.md for every third-party file and its license.\n"
+
+
+def write_generated(path: str, script: str, source: str, command: str, body: str, notice: str = ""):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(HEADER.format(script=script, source=source, command=command))
+        if notice:
+            lines = notice.rstrip("\n").split("\n")
+            f.write("".join(("// " + line).rstrip() + "\n" for line in lines))
+            f.write("\n")
         f.write(body)
     print("wrote", os.path.relpath(path, ROOT), f"({os.path.getsize(path)} bytes)")

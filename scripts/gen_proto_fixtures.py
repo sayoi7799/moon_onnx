@@ -25,7 +25,7 @@ from google.protobuf.message import DecodeError
 
 sys.path.insert(0, os.path.dirname(__file__))
 import proto_summary  # noqa: E402
-from common import CACHE, ROOT, mbt_base64, mbt_string, write_generated  # noqa: E402
+from common import CACHE, NOTICE_MNIST, NOTICE_ONNX_TESTS, NOTICE_SEE_ALSO, ROOT, mbt_base64, mbt_string, write_generated  # noqa: E402
 
 
 def varint(n: int) -> bytes:
@@ -247,6 +247,7 @@ def main():
         "ONNX Model Zoo mnist-12.onnx; onnx v1.22.0 backend node tests; hand-built messages",
         ".cache/venv/Scripts/python scripts/gen_proto_fixtures.py",
         "".join(body),
+        notice=NOTICE_MNIST + "\n" + NOTICE_ONNX_TESTS + "\n" + NOTICE_SEE_ALSO,
     )
 
 

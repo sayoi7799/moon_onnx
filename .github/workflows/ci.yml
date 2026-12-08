@@ -23,6 +23,9 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Every third-party data file has a license notice
+        run: python scripts/check_third_party_notices.py
+
       - uses: actions/setup-node@v7
         with:
           node-version: "24"

@@ -2,6 +2,19 @@
 // Source data: ONNX Model Zoo mnist-12.onnx; onnx v1.22.0 backend node tests; hand-built messages
 // Regenerate: .cache/venv/Scripts/python scripts/gen_proto_fixtures.py
 
+// This file contains data from mnist-12.onnx (ONNX Model Zoo commit
+// c5cae0f1942c8d7727372c7b1f6b485aa39e4421), licensed under the MIT License.
+// Copyright (c) Microsoft Corporation.  All rights reserved.
+// (The Model Zoo states only "SPDX-License-Identifier: MIT"; this is the
+// copyright line of Microsoft CNTK, whose tutorial the model was trained with.)
+// Full license text: LICENSES/MIT-CNTK.txt
+//
+// This file contains ONNX backend test data (onnx v1.22.0, commit
+// 2bb50465112feca9003e1ed654d77f01ff1415ca), Copyright (c) ONNX Project
+// Contributors, licensed under the Apache License 2.0: LICENSES/Apache-2.0.txt
+//
+// See THIRD_PARTY_NOTICES.md for every third-party file and its license.
+
 ///|
 let fixtures : Array[(String, String, String, String)] = [
   (

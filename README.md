@@ -368,14 +368,24 @@ were consulted:
 - onnxruntime (MIT) behavior is used as the reference for model outputs.
   None of its code is used.
 
-Third-party data in this repository or downloaded by the scripts:
+The repository, the mooncakes.io package and the browser demo site also
+distribute third-party models and data. Their licenses are **not** replaced by
+this project's Apache-2.0 license. **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)**
+lists, for every item, where each copy is, its upstream (pinned commit, sha256)
+and the upstream license statement. Full license texts are in [`LICENSES/`](LICENSES/).
+Summary:
 
-| Data | Source | License |
+| Material | Where it is distributed | License |
 |---|---|---|
-| `tests/node/data_*_wbtest.mbt` (embedded unchanged) | onnx v1.22.0 `onnx/backend/test/data/{node,pytorch-converted}` | Apache-2.0 |
-| `testdata/models/mnist-12.onnx`; downloaded squeezenet1.1-7, mobilenetv2-12, resnet18-v1-7 and their sample data | [ONNX Model Zoo](https://github.com/onnx/models) commit c5cae0f | MIT (MNIST), Apache-2.0 (others) |
-| `testdata/images/*.pb`, `examples/chelsea.ppm`, `examples/coffee.bmp` | scikit-image sample data: astronaut and rocket (public domain), chelsea and coffee (CC0) | public domain / CC0 |
-| `testdata/mnist/digit_*.pb`, `examples/digit3.ppm` | drawn with PIL's default font by `scripts/gen_model_tests.py` | (generated) |
-| `testdata/expected/` | outputs of onnxruntime 1.31.1 | (generated) |
-| `web/synset.txt` (ImageNet class names) | ONNX Model Zoo `validated/vision/classification/synset.txt`, commit c5cae0f | Apache-2.0 |
-| `web/samples/*.jpg` | scikit-image sample data (astronaut, rocket: public domain; chelsea, coffee: CC0), downscaled | public domain / CC0 |
+| `mnist-12.onnx` (ONNX Model Zoo) | repo `testdata/models/`; embedded in `proto/fixtures_wbtest.mbt` and `tensor/fixtures_wbtest.mbt` (also in the package); website | MIT, Copyright (c) Microsoft Corporation (CNTK): `LICENSES/MIT-CNTK.txt` |
+| ONNX backend test data (onnx v1.22.0) | repo `tests/node/`; parts in the proto/tensor fixtures (also in the package) | Apache-2.0 |
+| `squeezenet1.1-7.onnx` (ONNX Model Zoo) | website only | Apache-2.0 |
+| `mobilenetv2-12.onnx`, `resnet18-v1-7.onnx` (ONNX Model Zoo) | not distributed (downloaded for tests) | Apache-2.0 |
+| `web/synset.txt` (ONNX Model Zoo) | repo, website | Apache-2.0 |
+| scikit-image sample photos (resized) | repo `web/samples/`, `testdata/images/`, `examples/`; website | public domain / CC0 (scikit-image `LICENSE.txt` also included) |
+
+The copies carry their notices: `testdata/models/NOTICE.md`, the header
+comment of each generated fixture file, `THIRD_PARTY_NOTICES.md` and
+`LICENSES/` in the mooncakes.io package, and a footer link on the website.
+CI checks that every third-party data file in the repository has an entry in
+THIRD_PARTY_NOTICES.md (`scripts/check_third_party_notices.py`).
