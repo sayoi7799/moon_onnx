@@ -1,0 +1,353 @@
+# moon_onnx
+
+[![CI](https://github.com/sayoi7799/moon_onnx/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/sayoi7799/moon_onnx/actions/workflows/ci.yml)
+
+[English](README.md) | **中文**
+
+用纯 MoonBit 写的通用 ONNX 推理运行时。它读取标准的 `.onnx` 文件，不依赖任何外部库，同一份代码在 **js**、**wasm-gc**、**native** 三个后端上运行。
+
+- 自带 protobuf 解码器、支持 NumPy 广播的张量、图执行和 46 个算子。
+- 能运行真实的图像分类模型：MNIST、SqueezeNet 1.1、MobileNetV2、ResNet-18。三个后端上的输出都与 onnxruntime 在误差范围内一致，前 5 个类别完全相同。
+- 算子覆盖用 ONNX 官方 backend 测试（onnx v1.22.0）衡量：范围内的 **317** 个 node 测试全部通过，范围外的 **118** 个（不支持的数据类型、训练模式等）全部在加载时被正确拒绝，**69** 个官方 pytorch-converted 测试也全部通过。
+- 任何不支持的内容（算子、算子版本、属性、数据类型）都在**加载模型时**报错，并指出是哪个节点。运行时不会悄悄算出一个错误的结果。
+
+## 安装
+
+```bash
+moon add sayoi7799/moon_onnx
+```
+
+## 最小示例
+
+一个完整的程序：加载模型，打印输入，运行一次。在新项目里（`moon new myapp && cd myapp && moon add sayoi7799/moon_onnx`），把下面的内容作为 `cmd/main/moon.pkg`：
+
+```moonbit
+import {
+  "sayoi7799/moon_onnx/runtime",
+  "sayoi7799/moon_onnx/tensor",
+  "sayoi7799/moon_onnx/fileio",
+}
+
+pkgtype(kind: "executable")
+```
+
+把下面的内容作为 `cmd/main/main.mbt`：
+
+```moonbit
+fn main {
+  try {
+    let session = @runtime.Session::from_bytes(@fileio.read_file("mnist-12.onnx"))
+    for spec in session.inputs() {
+      println("input  " + spec.to_string())
+    }
+    let image = @tensor.Tensor::zeros(F32, [1, 1, 28, 28])
+    let scores = session.run1(image).to_f32_array()
+    println("output \{scores.length()} scores")
+  } catch {
+    e => println("error: \{e}")
+  }
+}
+```
+
+从本仓库复制 `testdata/models/mnist-12.onnx` 到 `moon.mod` 所在目录（它以 MIT 许可，见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)），然后运行 `moon run cmd/main --target native`（或 `js`、`wasm-gc`）：
+
+```
+input  Input3: float32[1,1,28,28]
+output 10 scores
+```
+
+`scripts/verify_published.sh` 会对 mooncakes.io 上已发布的版本原样运行这个示例。
+
+## 和现有 MoonBit 项目的区别
+
+| 项目 | 是什么 | moon_onnx 的不同 |
+|---|---|---|
+| [HuLunTunTao/moon-ort](https://github.com/HuLunTunTao/moon-ort) | 官方 ONNX Runtime C 库的绑定，只能用在 native | moon_onnx 是纯 MoonBit，不需要外部运行库，能跑在 js、wasm-gc、native 上 |
+| [OJII3/onnxruntime_web](https://github.com/OJII3/onnxruntime_web) | onnxruntime-web 的绑定，只能用在浏览器 | 同上；不用另外带一个 JavaScript 或 WASM 运行时 |
+| [QUHONGYE-gif/modelhub](https://github.com/QUHONGYE-gif/modelhub) | 内含一个纯 MoonBit 的 ONNX 执行器，有 11 个算子（Gemm、MatMul、Add、Relu 等），只能跑小型全连接模型 | 46 个算子，包括卷积、池化、归一化和形状算子；能跑 ResNet-18 这样的卷积网络；按版本处理 opset 1 到 25 的算子语义，并用官方 backend 测试衡量 |
+| soehi/moonlm、majikxu/laya 等 | 针对某一种模型结构手写的推理 | 能读取任何只用到支持范围内算子的 ONNX 文件 |
+| [matrixlt/onnx](https://github.com/matrixlt/moon-onnx) | 同样是纯 MoonBit 的 ONNX 引擎（native、wasm、wasm-gc、js）。据其 README：45 个算子，包括 LSTM、Resize、LayerNormalization 和量化算子，opset 6–18，支持 float16/int8，有 V128 SIMD 后端、内存池，以及把模型编译成 MoonBit 源码的 AOT 编译器 | 见下文 |
+
+**moon_onnx 与 matrixlt/onnx。** 两个项目有重叠：都在多个后端上用纯 MoonBit 读取标准 ONNX 文件。matrixlt/onnx 侧重速度和覆盖面：SIMD 内核、预先编译，以及量化和循环网络算子，这些 moon_onnx 都没有。moon_onnx 侧重结果正确、可以验证：
+
+- ONNX 官方 backend 测试放在 `moon test` 里，三个后端都跑，逐算子结果公开在下文。
+- 算子语义按版本处理，从 opset 1 到 opset 25，版本表由 `onnx.defs` 生成。
+- 不支持的算子、属性、数据类型一律在加载时拒绝，并指出节点。
+
+我们还没有用同一套官方测试和模型跑过 matrixlt/onnx，这项对比已列入计划，完成后补在这里。在那之前，上面关于它的功能描述取自它的 README，不是我们测出来的。
+
+## API
+
+```moonbit
+let session = @runtime.Session::from_bytes(model_bytes)   // 不支持的模型会报错
+for spec in session.inputs() {
+  println(spec.to_string())                               // 例如 "data: float32[N,3,224,224]"
+}
+let input = @tensor.Tensor::f32([1, 3, 224, 224], pixels) // 或 @tensor.from_proto_bytes(pb)
+let outputs = session.run([("data", input)])              // [(名字, Tensor)]，按图中声明的顺序
+```
+
+错误类型是 `@graph.OnnxError`：`DecodeFailed`（protobuf 格式错误，带字节位置）、`Unsupported` / `InvalidModel`（加载时报错，指出节点）、`InvalidInput`（输入的名字、类型、维数或某一维不对）、`RuntimeFailure`（运行时出错，指出节点）。例如：
+
+```
+unsupported: node #0 'erf_node' (Erf): operator 'Erf' is not supported
+unsupported: node #0 'bn' (BatchNormalization-15): BatchNormalization with training_mode=1 is not supported
+invalid input: input 'Input3' dimension 2 must be 28, got 27 (shape [1,1,27,28])
+decode error: protobuf decode error at byte 3 (model.graph): length-delimited field of 9 bytes exceeds remaining 2 bytes
+```
+
+### 浏览器演示
+
+**https://sayoi7799.github.io/moon_onnx/** ：手写数字识别（MNIST）和图片分类（SqueezeNet 1.1，ImageNet 类别名）。运行时编译成 wasm-gc（190 KB），所有计算都在网页里完成，不上传任何数据，也没有使用 onnxruntime-web。需要支持 WebAssembly GC 的浏览器（Chrome 119+、Firefox 120+、Safari 18.2+）。SqueezeNet 在浏览器里每张图约 230 毫秒。
+
+`web/demo` 导出三个函数（`load_model`、`describe`、`run_model`），参数和返回值都只有数字。字节和浮点数通过导入的回调从 JavaScript 逐个取得，因此没有 GC 对象跨越边界。`web/moon_onnx.js` 对它们做了封装：
+
+```js
+import { createRuntime, topK } from "./moon_onnx.js";
+const rt = await createRuntime(await (await fetch("demo.wasm")).arrayBuffer());
+const model = rt.load(new Uint8Array(await (await fetch("mnist-12.onnx")).arrayBuffer()));
+const scores = rt.run(model, pixels /* Float32Array */, [1, 1, 28, 28]);
+```
+
+在本地构建和预览（先运行 `scripts/fetch_models.py`）：`bash scripts/build_web.sh && python -m http.server -d _site 8000`。`node web/smoke_test.mjs` 会用 onnxruntime 的 MNIST 输出检查 wasm-gc 构建，Pages 工作流每次部署前都会运行它。
+
+### 命令行示例
+
+```bash
+moon run cmd/onnx_run --target native --release -- .cache/models/resnet18-v1-7.onnx examples/chelsea.ppm --repeat 5
+```
+
+```
+model    .cache/models/resnet18-v1-7.onnx (opset 8, 69 nodes, producer '')
+operators Add-7 Conv-1 Gemm-7 Relu-6 Flatten-1 MaxPool-8 GlobalAveragePool-1 BatchNormalization-7
+input    data: float32[N,3,224,224]
+output   resnetv15_dense0_fwd: float32[N,1000]
+tensor   float32[1,3,224,224] from examples/chelsea.ppm
+
+top-5:
+  #1  class 285  score 15.851795  p=55.9%
+  #2  class 281  score 15.005581  p=23.98%
+  ...
+load     118 ms
+infer    1092.2 ms average over 5 runs, best 1083 ms
+```
+
+`INPUT` 可以是二进制 PPM 或 BMP 图片（按模型的输入形状缩放和归一化），也可以是序列化的 `TensorProto`（`.pb`，原样送入模型）。选项：`--labels FILE`（每行一个类别名）、`--repeat N`、`--top K`、`--invert`（MNIST 类模型、浅色纸上写深色数字时使用）。其他图片格式可以这样转换：`python -c "from PIL import Image; Image.open('a.jpg').convert('RGB').save('a.ppm')"`。
+
+## 支持的算子
+
+版本按 `since_version` 列出。节点实际使用的版本，是不超过模型 opset 的最大 since_version。比表中更早的版本采用旧语义，在加载时被拒绝。
+
+| 类别 | 算子（最早支持的版本） | 类型 |
+|---|---|---|
+| 卷积 / 池化 | Conv (1)：分组、深度可分离、dilation、`auto_pad`、1-D/2-D/3-D · MaxPool (1)：ceil_mode、dilation、Indices 输出 · AveragePool (1)：count_include_pad、ceil_mode · GlobalAveragePool (1) | float32（MaxPool 还支持 uint8） |
+| 归一化 / 激活 | BatchNormalization (6，仅推理) · Relu (6) · LeakyRelu (6) · Clip (6) · Sigmoid (6) · Tanh (6) · Softmax (1) · LogSoftmax (1) · Dropout (7，推理；训练模式只支持 ratio 为 0) | float32/float64；Relu、Clip、Neg 也接受整数 |
+| 线性代数 | Gemm (6) · MatMul (1) | float32 |
+| 逐元素 | Add、Sub、Mul、Div (6，NumPy 广播，含 opset 6 的 `broadcast`/`axis`) · Pow (7) · Sqrt、Exp、Log、Neg、Abs (6) · Min、Max (6) | float32、float64、int32、int64、uint8 |
+| 形状 | Reshape (5) · Flatten (1) · Transpose (1) · Concat (4) · Squeeze、Unsqueeze (1) · Slice (1) · Gather (1) · Shape (1) · Cast (6) · Pad (2：constant/reflect/edge/wrap) · Identity (1) · Constant (1) · ConstantOfShape (9) · Expand (8) | 全部 6 种 MVP 类型 |
+| 归约 | ReduceMean、ReduceSum、ReduceMax (1，axes 可以是属性或输入) · ArgMax (1) | 数值类型（ReduceMax 还支持 bool） |
+
+张量元素类型：float32、float64、int32、int64、uint8、bool。不支持（全部在加载时拒绝）：控制流（If/Loop/Scan）、序列和 map、量化算子、字符串张量、float16 等其他类型、外部数据文件、训练模式、非默认的算子域。
+
+## ONNX 官方 backend 测试
+
+来源：onnx **v1.22.0** 的 `onnx/backend/test/data/node`，这是最后一个提交这些数据的版本。一个测试的所有类型和算子都在支持范围内，它就算**在 MVP 范围内**；这个标记由测试本身的内容决定（见 `scripts/gen_node_tests.py`），不是由我们的结果决定。范围外的测试，只有在加载或运行时报出 "not supported" 错误，才算**正确拒绝**。函数展开的测试（`*_expanded`）算在它所展开的算子名下。期望输出是官方的 `.pb` 文件，按官方运行器的误差标准比较（rtol 1e-3，atol 1e-7）。js、wasm-gc、native 上的结果完全相同。
+
+<details><summary>逐算子结果（node 测试）</summary>
+
+| 算子 | 官方测试数 | MVP 范围内 | 通过 | 正确拒绝 |
+|---|---:|---:|---:|---:|
+| Abs | 1 | 1 | 1 | 0 |
+| Add | 8 | 3 | 3 | 5 |
+| ArgMax | 16 | 16 | 16 | 0 |
+| AveragePool | 20 | 20 | 20 | 0 |
+| BatchNormalization | 4 | 2 | 2 | 2 |
+| Cast | 60 | 2 | 2 | 58 |
+| Clip | 24 | 10 | 10 | 14 |
+| Concat | 12 | 12 | 12 | 0 |
+| Constant | 1 | 1 | 1 | 0 |
+| ConstantOfShape | 3 | 3 | 3 | 0 |
+| Conv | 6 | 6 | 6 | 0 |
+| Div | 10 | 5 | 5 | 5 |
+| Dropout | 12 | 8 | 8 | 4 |
+| Exp | 2 | 2 | 2 | 0 |
+| Expand | 2 | 2 | 2 | 0 |
+| Flatten | 9 | 9 | 9 | 0 |
+| Gather | 4 | 4 | 4 | 0 |
+| Gemm | 11 | 11 | 11 | 0 |
+| GlobalAveragePool | 2 | 2 | 2 | 0 |
+| Identity | 3 | 1 | 1 | 2 |
+| LeakyRelu | 6 | 3 | 3 | 3 |
+| Log | 2 | 2 | 2 | 0 |
+| LogSoftmax | 21 | 21 | 21 | 0 |
+| MatMul | 7 | 7 | 7 | 0 |
+| Max | 14 | 8 | 8 | 6 |
+| MaxPool | 19 | 19 | 19 | 0 |
+| Min | 14 | 8 | 8 | 6 |
+| Mul | 9 | 4 | 4 | 5 |
+| Neg | 2 | 2 | 2 | 0 |
+| Pad | 6 | 6 | 6 | 0 |
+| Pow | 12 | 10 | 10 | 2 |
+| ReduceMax | 10 | 10 | 10 | 0 |
+| ReduceMean | 8 | 8 | 8 | 0 |
+| ReduceSum | 12 | 12 | 12 | 0 |
+| Relu | 2 | 1 | 1 | 1 |
+| Reshape | 10 | 10 | 10 | 0 |
+| Shape | 11 | 11 | 11 | 0 |
+| Sigmoid | 2 | 2 | 2 | 0 |
+| Slice | 8 | 8 | 8 | 0 |
+| Softmax | 21 | 21 | 21 | 0 |
+| Sqrt | 2 | 2 | 2 | 0 |
+| Squeeze | 2 | 2 | 2 | 0 |
+| Sub | 9 | 4 | 4 | 5 |
+| Tanh | 2 | 2 | 2 | 0 |
+| Transpose | 7 | 7 | 7 | 0 |
+| Unsqueeze | 7 | 7 | 7 | 0 |
+| **合计** | **435** | **317** | **317** | **118** |
+
+</details>
+
+pytorch-converted 测试（`onnx/backend/test/data/pytorch-converted`）：只用到 MVP 算子的 69 个测试，覆盖 Conv1d/2d/3d、分组、深度可分离、dilation、带步长的卷积，以及池化、填充和 BatchNorm。
+
+<details><summary>结果（pytorch-converted）</summary>
+
+| 主要算子 | 官方测试数 | MVP 范围内 | 通过 | 正确拒绝 |
+|---|---:|---:|---:|---:|
+| Abs | 1 | 1 | 1 | 0 |
+| AveragePool | 7 | 7 | 7 | 0 |
+| BatchNormalization | 5 | 5 | 5 | 0 |
+| Conv | 26 | 26 | 26 | 0 |
+| Exp | 1 | 1 | 1 | 0 |
+| Gather | 2 | 2 | 2 | 0 |
+| Gemm | 1 | 1 | 1 | 0 |
+| LeakyRelu | 2 | 2 | 2 | 0 |
+| LogSoftmax | 3 | 3 | 3 | 0 |
+| MaxPool | 8 | 8 | 8 | 0 |
+| Neg | 1 | 1 | 1 | 0 |
+| Pad | 4 | 4 | 4 | 0 |
+| Relu | 1 | 1 | 1 | 0 |
+| Sigmoid | 1 | 1 | 1 | 0 |
+| Softmax | 3 | 3 | 3 | 0 |
+| Tanh | 1 | 1 | 1 | 0 |
+| Transpose | 2 | 2 | 2 | 0 |
+| **合计** | **69** | **69** | **69** | **0** |
+
+</details>
+
+## 模型
+
+| 模型 | 文件（ONNX Model Zoo） | opset | 生成工具 | 许可证 |
+|---|---|---|---|---|
+| MNIST | mnist-12.onnx | 12 | CNTK 2.5.1 | MIT |
+| SqueezeNet 1.1 | squeezenet1.1-7.onnx | 7 | MXNet | Apache-2.0 |
+| MobileNetV2 | mobilenetv2-12.onnx | 12 | PyTorch 1.8 | Apache-2.0 |
+| ResNet-18 v1 | resnet18-v1-7.onnx | 8 | MXNet | Apache-2.0 |
+
+与 onnxruntime 1.31.1（CPU，单线程，关闭图优化）对照，每个模型 5 组输入。误差标准是 |ours − ort| ≤ 1e-4 + 1e-3·|ort|，前 5 个类别和顺序必须完全相同。四个模型在 js、wasm-gc、native 上的结果完全一致：
+
+| 模型 | 输入数 | Top-1 相同 | Top-5 相同（含顺序） | 最大绝对误差 | 最大相对误差 |
+|---|---:|---:|---:|---:|---:|
+| mnist-12 | 5 | 5/5 | 5/5 | 1.5e-3（输出值在 10³ 量级） | 2.5e-6 |
+| squeezenet1.1-7 | 5 | 5/5 | 5/5 | 2.3e-5 | 7.7e-6 |
+| mobilenetv2-12 | 5 | 5/5 | 5/5 | 1.5e-5 | 5.2e-4 |
+| resnet18-v1-7 | 5 | 5/5 | 5/5 | 1.1e-5 | 4.7e-4 |
+
+作为对比，onnxruntime 自己开启和关闭优化时，对同样输入的输出最多相差 1.5e-3（MNIST）和 1.3e-5（ImageNet 模型）。
+
+**为什么用这个误差标准：** 经过约 20 层的 float32 累加，单是求和顺序不同就会带来约 1e-5 的相对误差（onnxruntime 的 MLAS 内核使用 FMA 和不同的分块方式）。1e-3 相对 / 1e-4 绝对比这高两个数量级，但又远小于可能改变类别排序的差异；前 5 名的检查直接保证了这一点。
+
+## 速度
+
+单线程，release 构建，一张 224×224 图片（MNIST 为一张 28×28 图片），在一台 Windows 11 笔记本上取 5 次平均：
+
+| 模型 | GMACs | native | wasm-gc | js（Node 24） | onnxruntime 1.31.1（单线程，MLAS） |
+|---|---:|---:|---:|---:|---:|
+| mnist-12 | 0.0005 | 0.8 ms | 1.4 ms | 8.6 ms | < 0.1 ms |
+| squeezenet1.1-7 | 0.35 | 236 ms | 214 ms | 802 ms | 5.0 ms |
+| mobilenetv2-12 | 0.30 | 211 ms | 208 ms | 841 ms | 5.8 ms |
+| resnet18-v1-7 | 1.8 | 1092 ms | 950 ms | 3178 ms | 26.3 ms |
+
+计时精度是 1 毫秒，所以 MNIST 的时间只是近似值。三个后端对示例图片的预测类别相同（285，chelsea）。用 `bash scripts/bench.sh 5` 和 `python scripts/bench_ort.py` 可以复现。
+
+卷积采用 im2col 加分块的 float32 GEMM（i-k-j 循环顺序）。1×1 卷积跳过 im2col，深度可分离卷积用直接循环。没有 SIMD 和多线程，这是和 onnxruntime 差距的主要原因。性能提升是后续工作，MVP 优先保证正确性。
+
+## 架构
+
+| 包 | 作用 |
+|---|---|
+| `proto` | protobuf 线格式解码器和 ONNX 消息（Model/Graph/Node/Attribute/Tensor/ValueInfo） |
+| `tensor` | 张量类型（每种类型一个连续缓冲区）、形状、步长、广播、TensorProto → Tensor |
+| `ops` | 算子实现和注册表：加载时确定版本、校验属性和类型 |
+| `graph` | 模型加载、拓扑排序、常量折叠、按最后使用位置释放中间结果、执行 |
+| `runtime` | 对外的 `Session` API |
+| `vision` | 图片解码（PPM/BMP）、缩放/裁剪、ImageNet 归一化、top-k（示例程序使用） |
+| `fileio` | 测试和命令行工具使用的文件读取（native/wasm-gc 用 moonbitlang/x/fs；js 用 Node fs） |
+| `cmd/onnx_run` | 命令行分类工具 |
+| `web/demo` | 带纯数字 JS 接口的 wasm-gc 构建（浏览器演示） |
+| `tests/node`、`tests/models`、`tests/edge` | 官方 backend 测试、整模型测试、边界测试 |
+
+## 测试
+
+CI（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)）在 Linux、macOS、Windows 上，对 js、wasm-gc、native 三个后端分别运行 `moon check --deny-warn`、`moon build` 和 `moon test`，四个模型全部下载（有整模型测试被跳过就判为失败）。lint job 检查 `moon fmt --check`、`moon info` 不改变已提交的 `.mbti` 文件，以及第三方声明。第三个 job 重新生成全部测试数据（见下文）。改动记录见 [CHANGELOG.md](CHANGELOG.md)。
+
+`moon test --target js|wasm-gc|native` 包括：
+
+1. **protobuf / 张量**：解码结果与 Python `onnx` 库对照，覆盖 mnist-12、官方测试文件、一个包含所有属性和存储形式的手工模型、截断的前缀和畸形消息；TensorProto 转换与 `onnx.numpy_helper` 对照；广播与 NumPy 对照。
+2. **算子**：上文的全部官方 backend node 测试和 pytorch-converted 测试。
+3. **模型**：四个模型与 onnxruntime 对照。mnist-12 已提交在仓库里；其余三个在 `scripts/fetch_models.py` 下载之前会被跳过并给出提示。CI 会下载它们，有测试被跳过就判为失败。
+4. **跨后端**：每个后端都与同一组 onnxruntime / ONNX 参考值对照。
+5. **边界情况**：截断和损坏的模型文件（2 KB 以内的每一个前缀），不支持的算子、域、属性、数据类型和 opset，环和未定义的值，输入类型/维数/某一维/符号维度不匹配，指出节点的运行时错误，以及空张量。
+
+测试数据尽量以 `.mbt` 文件的形式嵌入，这样每个后端都能运行。较大的模型在测试时从磁盘读取；借助 `fileio`，wasm-gc 也能通过 moonrun 读取文件。
+
+## 重新生成测试数据
+
+所有期望值都来自 ONNX 官方测试数据和 onnxruntime，没有手写的。版本固定在 `scripts/requirements.txt`（onnx 1.22.0、onnxruntime 1.31.1、numpy 2.3.5、Python 3.12）。
+
+一次全部重新生成，并与仓库中的文件比对：
+
+```bash
+PYTHON=.cache/venv/Scripts/python bash scripts/regenerate_all.sh
+```
+
+CI 的 "regenerate test data" job 每次推送都会运行它。重新生成的文件必须和仓库中的逐字节一致，只有一个例外：onnxruntime 的 float32 输出（`testdata/expected/*.pb`）在不同 CPU 上最后几位可能不同，因为 onnxruntime 会按指令集选择内核。这些文件要求相对误差在 1e-5 以内，且前 5 名相同（`scripts/compare_regenerated.py`）。
+
+逐步运行：
+
+```bash
+py -3.12 -m venv .cache/venv
+.cache/venv/Scripts/python -m pip install -r scripts/requirements.txt
+.cache/venv/Scripts/python scripts/fetch_test_data.py    # onnx v1.22.0 backend 测试（校验 git SHA-1）
+.cache/venv/Scripts/python scripts/fetch_models.py       # Model Zoo 模型和样例数据（校验 sha256）
+.cache/venv/Scripts/python scripts/gen_proto_fixtures.py # proto/fixtures_wbtest.mbt
+.cache/venv/Scripts/python scripts/gen_tensor_fixtures.py
+.cache/venv/Scripts/python scripts/gen_op_schemas.py     # 由 onnx.defs 生成 ops/schemas.mbt
+.cache/venv/Scripts/python scripts/gen_node_tests.py     # tests/node/data_*_wbtest.mbt
+.cache/venv/Scripts/python scripts/gen_model_tests.py    # testdata/expected、tests/models/manifest_wbtest.mbt
+.cache/venv/Scripts/python scripts/gen_edge_fixtures.py
+.cache/venv/Scripts/python scripts/gen_samples.py        # web/samples/*.jpg、examples/*
+moon fmt                                                 # 生成的 .mbt 文件以格式化后的形式提交
+bash scripts/bench.sh 5 && .cache/venv/Scripts/python scripts/bench_ort.py
+```
+
+在 Linux/macOS 上改用 `.cache/venv/bin/python`。
+
+## 来源与许可证
+
+moon_onnx 以 Apache-2.0 授权（见 `LICENSE`），是用 MoonBit 独立实现的，只参考了规范和可观察的行为：
+
+- [ONNX 规范和算子文档](https://onnx.ai/onnx/operators/)以及 `onnx.proto`（Apache-2.0）定义了语义。`ops/schemas.mbt` 由 `onnx.defs` 的算子定义（名称、版本、属性列表）生成。
+- onnxruntime（MIT）的行为用作模型输出的参照，没有使用它的任何代码。
+
+仓库、mooncakes.io 发布包和浏览器演示网站还分发第三方模型和数据，它们的许可证**不能**由本项目的 Apache-2.0 替代。**[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)** 逐项列出每份副本在哪里、上游（固定提交、sha256）以及上游的许可声明原文；许可证全文在 [`LICENSES/`](LICENSES/)。概要：
+
+| 材料 | 分发位置 | 许可证 |
+|---|---|---|
+| `mnist-12.onnx`（ONNX Model Zoo） | 仓库 `testdata/models/`；嵌入在 `proto/fixtures_wbtest.mbt` 和 `tensor/fixtures_wbtest.mbt` 中（也在发布包里）；网站 | MIT，Copyright (c) Microsoft Corporation（CNTK）：`LICENSES/MIT-CNTK.txt` |
+| ONNX backend 测试数据（onnx v1.22.0） | 仓库 `tests/node/`；部分在 proto/tensor 测试夹具中（也在发布包里） | Apache-2.0 |
+| `squeezenet1.1-7.onnx`（ONNX Model Zoo） | 只在网站 | Apache-2.0 |
+| `mobilenetv2-12.onnx`、`resnet18-v1-7.onnx`（ONNX Model Zoo） | 不分发（只为测试下载） | Apache-2.0 |
+| `web/synset.txt`（ONNX Model Zoo） | 仓库、网站 | Apache-2.0 |
+| scikit-image 示例照片（缩放后） | 仓库 `web/samples/`、`testdata/images/`、`examples/`；网站 | 公有领域 / CC0（同时附上 scikit-image 的 `LICENSE.txt`） |
+
+每份副本都带着声明：`testdata/models/NOTICE.md`、每个生成的测试夹具文件的头部注释、mooncakes.io 发布包里的 `THIRD_PARTY_NOTICES.md` 和 `LICENSES/`，以及网站底部的链接。CI 会检查仓库里每个第三方数据文件在 THIRD_PARTY_NOTICES.md 中都有条目（`scripts/check_third_party_notices.py`）。
