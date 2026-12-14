@@ -32,7 +32,11 @@ RAW = f"https://raw.githubusercontent.com/onnx/onnx/{ONNX_COMMIT}/onnx/backend/t
 
 
 def get_json(url):
-    req = urllib.request.Request(url, headers={"User-Agent": "moon_onnx-test-fetch"})
+    headers = {"User-Agent": "moon_onnx-test-fetch"}
+    # In CI, authenticate to avoid the 60 requests/hour anonymous API limit.
+    if os.environ.get("GITHUB_TOKEN"):
+        headers["Authorization"] = "Bearer " + os.environ["GITHUB_TOKEN"]
+    req = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(req) as r:
         return json.load(r)
 

@@ -4,12 +4,100 @@ on:
   push:
   pull_request:
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
+  lint:
+    name: lint (fmt, interfaces, notices)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install MoonBit
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch the mooncakes registry index
+        run: moon update
+
+      - name: moon fmt --check
+        run: moon fmt --check
+
+      - name: moon info leaves the committed interfaces unchanged
+        run: |
+          moon info
+          git diff --exit-code -- '*.mbti'
+
+      - name: Every third-party data file has a license notice
+        run: python3 scripts/check_third_party_notices.py
+
   test:
+    name: test (${{ matrix.os }}, ${{ matrix.target }})
+    needs: lint
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
         target: [wasm-gc, js, native]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install MoonBit (Linux, macOS)
+        if: runner.os != 'Windows'
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+
+      - name: Install MoonBit (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Set-ExecutionPolicy RemoteSigned -Scope CurrentUser -Force
+          irm https://cli.moonbitlang.com/install/powershell.ps1 | iex
+          "$env:USERPROFILE\.moon\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Cache models
+        uses: actions/cache@v6
+        with:
+          path: .cache/models
+          key: models-${{ runner.os }}-${{ hashFiles('scripts/fetch_models.py') }}
+
+      # fetch_models.py only needs the standard library
+      - name: Download models (sha256-checked)
+        run: python scripts/fetch_models.py
+
+      - name: Fetch the mooncakes registry index
+        run: moon update
+
+      - name: moon check --deny-warn
+        run: moon check --deny-warn --target ${{ matrix.target }}
+
+      - name: moon build
+        run: moon build --target ${{ matrix.target }}
+
+      - name: moon test
+        run: |
+          set -o pipefail
+          moon test --target ${{ matrix.target }} 2>&1 | tee test.log
+
+      - name: Every model test ran (none skipped)
+        run: "! grep -q '^SKIPPED' test.log"
+
+  regenerate:
+    name: regenerate test data (pinned onnx / onnxruntime)
+    needs: lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -23,32 +111,12 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Every third-party data file has a license notice
-        run: python scripts/check_third_party_notices.py
+      - name: Install pinned generators
+        run: python -m pip install -r scripts/requirements.txt
 
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "24"
-
-      - name: Cache models
-        uses: actions/cache@v6
-        with:
-          path: .cache/models
-          key: models-${{ hashFiles('scripts/fetch_models.py') }}
-
-      - name: Download models (sha256-checked)
+      - name: Regenerate everything and compare with the repository
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          python -m pip install -r scripts/requirements.txt
-          python scripts/fetch_models.py
-
-      - name: Fetch the mooncakes registry index (for moonbitlang/x)
-        run: moon update
-
-      - name: moon check
-        run: moon check --target ${{ matrix.target }}
-
-      - name: moon test
-        run: moon test --target ${{ matrix.target }} 2>&1 | tee test.log
-
-      - name: Every model test ran (none skipped)
-        run: "! grep -q '^SKIPPED' test.log"
+          moon update
+          bash scripts/regenerate_all.sh
