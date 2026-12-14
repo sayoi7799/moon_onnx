@@ -17,7 +17,12 @@ jobs:
 
       - name: Install MoonBit
         run: |
-          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          # the installer downloads the toolchain; retry transient network failures
+          for i in 1 2 3; do
+            curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash && break
+            [ "$i" = 3 ] && exit 1
+            sleep 15
+          done
           echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
 
       - name: Fetch the mooncakes registry index
@@ -49,7 +54,12 @@ jobs:
       - name: Install MoonBit (Linux, macOS)
         if: runner.os != 'Windows'
         run: |
-          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          # the installer downloads the toolchain; retry transient network failures
+          for i in 1 2 3; do
+            curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash && break
+            [ "$i" = 3 ] && exit 1
+            sleep 15
+          done
           echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
 
       - name: Install MoonBit (Windows)
@@ -57,7 +67,11 @@ jobs:
         shell: pwsh
         run: |
           Set-ExecutionPolicy RemoteSigned -Scope CurrentUser -Force
-          irm https://cli.moonbitlang.com/install/powershell.ps1 | iex
+          # the installer downloads the toolchain; retry transient network failures
+          for ($i = 1; $i -le 3; $i++) {
+            try { irm https://cli.moonbitlang.com/install/powershell.ps1 | iex; break }
+            catch { if ($i -eq 3) { throw }; Start-Sleep -Seconds 15 }
+          }
           "$env:USERPROFILE\.moon\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - uses: actions/setup-python@v7
@@ -104,7 +118,12 @@ jobs:
 
       - name: Install MoonBit
         run: |
-          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          # the installer downloads the toolchain; retry transient network failures
+          for i in 1 2 3; do
+            curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash && break
+            [ "$i" = 3 ] && exit 1
+            sleep 15
+          done
           echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
 
       - uses: actions/setup-python@v7
