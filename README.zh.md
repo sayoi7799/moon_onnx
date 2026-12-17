@@ -89,12 +89,15 @@ output 10 scores
 
 | | native | wasm-gc | js |
 |---|---:|---:|---:|
-| moon_onnx | 1,020 | 901 | 3,366 |
+| moon_onnx 0.1.1 | 1,020 | 901 | 3,366 |
+| moon_onnx（未发布）³ | 394 | **536** | **1,217** |
 | matrixlt 0.2.0 Scalar / Simd | 1,006 / 141 | 872 / 559 | 3,443 / 超时 |
 | matrixlt HEAD Scalar / Simd | 397 / **96** | 1,080 / 835 | 1,981 / 超时 |
 
+³ 经过[速度](#速度)一节里说的内核优化之后，在同一台机器上用 `scripts/bench.sh` 测得。其他几行来自对比程序，它用的是已发布的 0.1.1。
+
 **matrixlt 领先的地方**
-- **native 上的速度。** HEAD 开启 SIMD 后，ResNet-18 比 moon_onnx 快约 10 倍（96 毫秒对 1,020 毫秒）。不开 SIMD 也快约 2.6 倍，靠的是算子融合、不走 im2col 的 1×1 卷积和预先打包的权重。在 js 上，它的 Scalar 后端快约 1.7 倍。
+- **native 上的速度。** HEAD 开启 SIMD 后，ResNet-18 比 moon_onnx 快约 4 倍（96 毫秒对 394 毫秒）。不开 SIMD 时，两者现在速度相当（397 毫秒对 394 毫秒）；对比 0.1.1 时它快约 2.6 倍。
 - **覆盖范围。** HEAD 算对 1,107 个官方测试，我们是 421 个。它覆盖了 115 个我们拒绝的算子类别，包括注意力、LayerNormalization、RMSNorm、Resize、ConvTranspose、量化、LSTM 和 int8 张量。它还有 AOT 编译器，我们没有。
 
 **moon_onnx 领先的地方**
@@ -106,7 +109,7 @@ output 10 scores
   - 按块的 DequantizeLinear；
   - 以及仅在 0.2.0 中出现的：池化的 `ceil_mode`、AveragePool 的 dilations、min > max 时的 Clip。
 - **装到的就是测过的。** mooncakes.io 上的 moon_onnx 0.1.x，就是 CI 在 Linux、macOS、Windows 上测试的同一份代码。matrixlt 发布的 0.2.0 和它 GitHub 上的 HEAD 不同：加载不了 SqueezeNet，官方测试里有 111 个运行时报错。
-- **wasm-gc 和 js。** 在 wasm-gc 上，两者跑 ResNet-18 的速度相差约 10% 以内。我们的标量代码在每个后端上都一样，所以 js 上没有超时。
+- **wasm-gc 和 js。** 跑 ResNet-18 时，moon_onnx 现在在 wasm-gc 上比 matrixlt 的每个后端都快（536 毫秒对 HEAD Simd 的 835 毫秒），在 js 上也更快（1,217 毫秒对 HEAD Scalar 的 1,981 毫秒；它的 Simd 后端超时）。我们在每个后端上都是同样的普通循环，所以 js 上没有超时。
 
 moon_onnx 的后续计划，来自 matrixlt 能算对、我们却拒绝的算子：
 - 常用的视觉和 Transformer 算子：LayerNormalization、Gelu/Erf、Split、Where 及比较/逻辑算子、Resize、ConvTranspose、HardSigmoid/HardSwish、PRelu/Elu/Softplus、Instance/GroupNormalization、ReduceMin/ReduceL2/ReduceProd、ArgMin、TopK、Tile、Range、CumSum、GatherElements/GatherND/ScatterND、DepthToSpace、GlobalMaxPool、Floor/Ceil/Round、CastLike；
@@ -162,11 +165,11 @@ output   resnetv15_dense0_fwd: float32[N,1000]
 tensor   float32[1,3,224,224] from examples/chelsea.ppm
 
 top-5:
-  #1  class 285  score 15.851795  p=55.9%
-  #2  class 281  score 15.005581  p=23.98%
+  #1  class 285  score 15.851796  p=55.9%
+  #2  class 281  score 15.005582  p=23.98%
   ...
-load     118 ms
-infer    1092.2 ms average over 5 runs, best 1083 ms
+load     137 ms
+infer    389.8 ms average over 5 runs, best 372 ms
 ```
 
 `INPUT` 可以是二进制 PPM 或 BMP 图片（按模型的输入形状缩放和归一化），也可以是序列化的 `TensorProto`（`.pb`，原样送入模型）。选项：`--labels FILE`（每行一个类别名）、`--repeat N`、`--top K`、`--invert`（MNIST 类模型、浅色纸上写深色数字时使用）。其他图片格式可以这样转换：`python -c "from PIL import Image; Image.open('a.jpg').convert('RGB').save('a.ppm')"`。
@@ -287,7 +290,7 @@ pytorch-converted 测试（`onnx/backend/test/data/pytorch-converted`）：只�
 | mnist-12 | 5 | 5/5 | 5/5 | 1.5e-3（输出值在 10³ 量级） | 2.5e-6 |
 | squeezenet1.1-7 | 5 | 5/5 | 5/5 | 2.3e-5 | 7.7e-6 |
 | mobilenetv2-12 | 5 | 5/5 | 5/5 | 1.5e-5 | 5.2e-4 |
-| resnet18-v1-7 | 5 | 5/5 | 5/5 | 1.1e-5 | 4.7e-4 |
+| resnet18-v1-7 | 5 | 5/5 | 5/5 | 1.5e-5 | 1.9e-3 |
 
 作为对比，onnxruntime 自己开启和关闭优化时，对同样输入的输出最多相差 1.5e-3（MNIST）和 1.3e-5（ImageNet 模型）。
 
@@ -295,18 +298,35 @@ pytorch-converted 测试（`onnx/backend/test/data/pytorch-converted`）：只�
 
 ## 速度
 
-单线程，release 构建，一张 224×224 图片（MNIST 为一张 28×28 图片），在一台 Windows 11 笔记本上取 5 次平均：
+单线程，release 构建，一张 224×224 图片（MNIST 为一张 28×28 图片），在一台 Windows 11 笔记本上测量。moon_onnx 0.1.1 和当前版本是先后连着用 `bash scripts/bench.sh 5` 测的（5 次平均；计时精度是 1 毫秒，所以 MNIST 取 100 次平均）：
 
-| 模型 | GMACs | native | wasm-gc | js（Node 24） | onnxruntime 1.31.1（单线程，MLAS） |
-|---|---:|---:|---:|---:|---:|
-| mnist-12 | 0.0005 | 0.8 ms | 1.4 ms | 8.6 ms | < 0.1 ms |
-| squeezenet1.1-7 | 0.35 | 236 ms | 214 ms | 802 ms | 5.0 ms |
-| mobilenetv2-12 | 0.30 | 211 ms | 208 ms | 841 ms | 5.8 ms |
-| resnet18-v1-7 | 1.8 | 1092 ms | 950 ms | 3178 ms | 26.3 ms |
+| 模型 | 后端 | moon_onnx 0.1.1 | moon_onnx（未发布） | matrixlt/onnx HEAD Scalar / Simd ¹ | onnxruntime 1.31.1 ² |
+|---|---|---:|---:|---:|---:|
+| mnist-12 | native | 0.67 ms | **0.33 ms** | 0.3 / 0.2 ms | < 0.1 ms |
+| | wasm-gc | 0.60 ms | **0.41 ms** | 3.2 / 3.3 ms | |
+| | js（Node 24） | 1.72 ms | **1.15 ms** | 5.7 / 100 ms | |
+| squeezenet1.1-7 | native | 229 ms | **89 ms** | 87 / 24 ms | 5.2 ms |
+| | wasm-gc | 203 ms | **127 ms** | 224 / 139 ms | |
+| | js（Node 24） | 647 ms | **320 ms** | 365 ms / 超时 | |
+| mobilenetv2-12 | native | 207 ms | **87 ms** | 81 / 24 ms | 5.5 ms |
+| | wasm-gc | 188 ms | **127 ms** | 221 / 136 ms | |
+| | js（Node 24） | 711 ms | **367 ms** | 324 ms / 超时 | |
+| resnet18-v1-7 | native | 1,073 ms | **394 ms** | 397 / 96 ms | 23.3 ms |
+| | wasm-gc | 904 ms | **536 ms** | 1,080 / 835 ms | |
+| | js（Node 24） | 2,857 ms | **1,217 ms** | 1,981 ms / 超时 | |
 
-计时精度是 1 毫秒，所以 MNIST 的时间只是近似值。三个后端对示例图片的预测类别相同（285，chelsea）。用 `bash scripts/bench.sh 5` 和 `python scripts/bench_ort.py` 可以复现。
+¹ 来自对比那一轮（`bench/compare_matrixlt`，`bench/results/summary.md`），同一台机器，没有重测。Simd 后端在 js 上超时（6 次运行超过 120 秒）。
+² CPU，单线程，开启全部图优化（`python scripts/bench_ort.py`）。
 
-卷积采用 im2col 加分块的 float32 GEMM（i-k-j 循环顺序）。1×1 卷积跳过 im2col，深度可分离卷积用直接循环。没有 SIMD 和多线程，这是和 onnxruntime 差距的主要原因。性能提升是后续工作，MVP 优先保证正确性。
+三个后端对示例图片的预测类别相同（285，chelsea）。
+
+**这个版本改了什么。** 先做了性能分析：ResNet-18 上，Conv 里的矩阵乘法约占 87% 的时间，im2col 和它的内存分配约占 2.5%，BatchNormalization 只占 0.2%。
+- 矩阵乘法每次调用只检查一次边界，之后的循环不再逐个元素检查，并且每读一行 B 就同时更新输出的四行。native 上 C 编译器会把内层循环自动向量化；wasm-gc 和 js 上省掉了逐元素的检查。每个输出元素的累加顺序没有变，所以结果逐位不变。
+- 深度可分离卷积、二维 MaxPool/AveragePool 和 im2col 对图像内部不再做边界判断，im2col 复用同一块缓冲区，Relu/Clip 改成普通循环。结果同样逐位不变。
+- Conv 和紧跟的 BatchNormalization 在加载时融合进 Conv 的权重。这会改变 ResNet-18 输出的最后几位（与 onnxruntime 的最大误差从 1.1e-5 变为 1.5e-5，前 5 名不变），速度提升在测量误差之内。
+- 没有用 SIMD。MoonBit 的 `moonbitlang/core/simd` 还是实验性的，只能从字节数组加载向量。在测试用的矩阵乘法里，它在 wasm-gc 上比普通循环慢 8 倍，在 js 上（是模拟实现）慢几千倍；native 上 C 编译器已经能把普通循环向量化到同样的速度。matrixlt 的 Simd 后端也是这个规律：native 上快，js 上超时。
+
+和 onnxruntime 剩下的差距（ResNet-18 native 上约 17 倍），主要来自它手写的 SIMD 内核：FMA、预先打包的权重和寄存器分块。
 
 ## 架构
 
@@ -315,7 +335,7 @@ pytorch-converted 测试（`onnx/backend/test/data/pytorch-converted`）：只�
 | `proto` | protobuf 线格式解码器和 ONNX 消息（Model/Graph/Node/Attribute/Tensor/ValueInfo） |
 | `tensor` | 张量类型（每种类型一个连续缓冲区）、形状、步长、广播、TensorProto → Tensor |
 | `ops` | 算子实现和注册表：加载时确定版本、校验属性和类型 |
-| `graph` | 模型加载、拓扑排序、常量折叠、按最后使用位置释放中间结果、执行 |
+| `graph` | 模型加载、拓扑排序、常量折叠、Conv + BatchNormalization 融合、按最后使用位置释放中间结果、执行 |
 | `runtime` | 对外的 `Session` API |
 | `vision` | 图片解码（PPM/BMP）、缩放/裁剪、ImageNet 归一化、top-k（示例程序使用） |
 | `fileio` | 测试和命令行工具使用的文件读取（native/wasm-gc 用 moonbitlang/x/fs；js 用 Node fs） |
