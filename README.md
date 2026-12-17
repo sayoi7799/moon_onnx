@@ -1,5 +1,9 @@
 # moon_onnx
 
+[![CI](https://github.com/sayoi7799/moon_onnx/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/sayoi7799/moon_onnx/actions/workflows/ci.yml)
+
+**English** | [中文](README.zh.md)
+
 A general-purpose ONNX inference runtime written in pure MoonBit. It reads
 standard `.onnx` files and has no external dependencies, and the same code
 runs on the **js**, **wasm-gc** and **native** backends.
@@ -17,6 +21,58 @@ runs on the **js**, **wasm-gc** and **native** backends.
 - Anything unsupported (operator, operator version, attribute, data type)
   is reported **while the model is loading**, naming the node. The runtime
   never silently computes a wrong result.
+
+## Install
+
+```bash
+moon add sayoi7799/moon_onnx
+```
+
+## Minimal example
+
+A complete program: load a model, print its input, run it once. In a new
+project (`moon new myapp && cd myapp && moon add sayoi7799/moon_onnx`), use
+this as `cmd/main/moon.pkg`:
+
+```moonbit
+import {
+  "sayoi7799/moon_onnx/runtime",
+  "sayoi7799/moon_onnx/tensor",
+  "sayoi7799/moon_onnx/fileio",
+}
+
+pkgtype(kind: "executable")
+```
+
+and this as `cmd/main/main.mbt`:
+
+```moonbit
+fn main {
+  try {
+    let session = @runtime.Session::from_bytes(@fileio.read_file("mnist-12.onnx"))
+    for spec in session.inputs() {
+      println("input  " + spec.to_string())
+    }
+    let image = @tensor.Tensor::zeros(F32, [1, 1, 28, 28])
+    let scores = session.run1(image).to_f32_array()
+    println("output \{scores.length()} scores")
+  } catch {
+    e => println("error: \{e}")
+  }
+}
+```
+
+Copy `testdata/models/mnist-12.onnx` from this repository next to
+`moon.mod` (it is MIT-licensed; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)),
+then run `moon run cmd/main --target native` (or `js`, `wasm-gc`):
+
+```
+input  Input3: float32[1,1,28,28]
+output 10 scores
+```
+
+`scripts/verify_published.sh` runs exactly this against the version published
+on mooncakes.io.
 
 ## How it differs from existing MoonBit projects
 
@@ -45,7 +101,7 @@ We have not yet run matrixlt/onnx against the same official tests and models;
 that comparison is planned and will be added here. Until then, the feature
 list above is taken from its README, not from our measurements.
 
-## Usage
+## API
 
 ```moonbit
 let session = @runtime.Session::from_bytes(model_bytes)   // raises if unsupported
@@ -309,6 +365,14 @@ work; the MVP prioritizes correctness.
 
 ## Tests
 
+CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on Linux,
+macOS and Windows, for each of the js, wasm-gc and native backends:
+`moon check --deny-warn`, `moon build` and `moon test`, with all four models
+downloaded (a skipped model test fails the job). A lint job checks
+`moon fmt --check`, that `moon info` leaves the committed `.mbti` files
+unchanged, and the third-party notices. A third job regenerates all test data
+(see below). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
 `moon test --target js|wasm-gc|native` runs:
 
 1. **protobuf / tensor**: decoder output compared with the `onnx` Python
@@ -339,6 +403,20 @@ onnxruntime; none are written by hand. Versions are pinned in
 `scripts/requirements.txt` (onnx 1.22.0, onnxruntime 1.31.1, numpy 2.3.5,
 Python 3.12).
 
+Everything at once, followed by a comparison with the committed files:
+
+```bash
+PYTHON=.cache/venv/Scripts/python bash scripts/regenerate_all.sh
+```
+
+The CI job "regenerate test data" runs this on every push. Regenerated files
+must be byte-identical to the repository, with one exception: onnxruntime's
+float32 outputs (`testdata/expected/*.pb`) may differ in the last bits between
+CPUs, because onnxruntime picks kernels by instruction set. Those must agree
+within 1e-5 relative and keep the same top-5 (`scripts/compare_regenerated.py`).
+
+Step by step:
+
 ```bash
 py -3.12 -m venv .cache/venv
 .cache/venv/Scripts/python -m pip install -r scripts/requirements.txt
@@ -350,6 +428,8 @@ py -3.12 -m venv .cache/venv
 .cache/venv/Scripts/python scripts/gen_node_tests.py     # tests/node/data_*_wbtest.mbt
 .cache/venv/Scripts/python scripts/gen_model_tests.py    # testdata/expected, tests/models/manifest_wbtest.mbt
 .cache/venv/Scripts/python scripts/gen_edge_fixtures.py
+.cache/venv/Scripts/python scripts/gen_samples.py        # web/samples/*.jpg, examples/*
+moon fmt                                                 # generated .mbt files are committed formatted
 bash scripts/bench.sh 5 && .cache/venv/Scripts/python scripts/bench_ort.py
 ```
 
