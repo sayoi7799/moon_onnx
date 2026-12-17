@@ -617,6 +617,7 @@ fn pool(
   mode : String,
   include_pad : Bool,
   col_major : Bool,
+  allow_fast~ : Bool = true,
 ) -> Array[@tensor.Tensor] raise {
   let xs = x.shape()
   let k = win.kernel.length()
@@ -659,88 +660,112 @@ fn pool(
   }
   let yf = FixedArray::make(if is_u8 { 0 } else { total }, (0.0 : Float))
   let yu = FixedArray::make(if is_u8 { total } else { 0 }, b'\x00')
-  for plane in 0..<(n * c) {
-    let xbase = plane * in_hw
-    for o in 0..<out_hw {
-      let mut r = o
-      for d = k - 1; d >= 0; d = d - 1 {
-        opos[d] = r % out_sp[d]
-        r = r / out_sp[d]
-        start[d] = opos[d] * win.strides[d] - pb[d]
-      }
-      let out_i = plane * out_hw + o
-      if mode == "max" {
-        let mut best : Double = @double.neg_infinity
-        let mut best_idx = -1
-        let mut best_cm = -1
-        for kk in 0..<k_n {
-          let mut off = 0
-          let mut cm = 0
-          let mut inside = true
-          for d in 0..<k {
-            let p = start[d] + koff[kk * k + d]
-            if p < 0 || p >= in_sp[d] {
-              inside = false
+  let fast2d = allow_fast &&
+    k == 2 &&
+    !is_u8 &&
+    pb[0] >= 0 &&
+    pb[1] >= 0 &&
+    pe[0] >= 0 &&
+    pe[1] >= 0
+  if fast2d {
+    pool2d_f32(
+      xf,
+      yf,
+      indices,
+      n * c,
+      in_sp,
+      out_sp,
+      win,
+      pb,
+      pe,
+      mode == "max",
+      include_pad,
+      col_major,
+    )
+  } else {
+    for plane in 0..<(n * c) {
+      let xbase = plane * in_hw
+      for o in 0..<out_hw {
+        let mut r = o
+        for d = k - 1; d >= 0; d = d - 1 {
+          opos[d] = r % out_sp[d]
+          r = r / out_sp[d]
+          start[d] = opos[d] * win.strides[d] - pb[d]
+        }
+        let out_i = plane * out_hw + o
+        if mode == "max" {
+          let mut best : Double = @double.neg_infinity
+          let mut best_idx = -1
+          let mut best_cm = -1
+          for kk in 0..<k_n {
+            let mut off = 0
+            let mut cm = 0
+            let mut inside = true
+            for d in 0..<k {
+              let p = start[d] + koff[kk * k + d]
+              if p < 0 || p >= in_sp[d] {
+                inside = false
+              }
+              off += p * in_str[d]
+              cm += p * cm_str[d]
             }
-            off += p * in_str[d]
-            cm += p * cm_str[d]
+            if inside {
+              let v = if is_u8 {
+                xu[xbase + off].to_int().to_double()
+              } else {
+                xf[xbase + off].to_double()
+              }
+              if best_idx < 0 || v > best || (v.is_nan() && !best.is_nan()) {
+                best = v
+                best_idx = off
+                best_cm = cm
+              }
+            }
           }
-          if inside {
-            let v = if is_u8 {
-              xu[xbase + off].to_int().to_double()
+          if is_u8 {
+            yu[out_i] = if best_idx < 0 {
+              b'\x00'
             } else {
-              xf[xbase + off].to_double()
+              best.to_int().to_byte()
             }
-            if best_idx < 0 || v > best || (v.is_nan() && !best.is_nan()) {
-              best = v
-              best_idx = off
-              best_cm = cm
-            }
-          }
-        }
-        if is_u8 {
-          yu[out_i] = if best_idx < 0 {
-            b'\x00'
           } else {
-            best.to_int().to_byte()
+            yf[out_i] = if best_idx < 0 {
+              @float.neg_infinity
+            } else {
+              Float::from_double(best)
+            }
           }
+          let flat = if col_major { best_cm } else { best_idx }
+          indices[out_i] = (plane * in_hw + flat).to_int64()
         } else {
-          yf[out_i] = if best_idx < 0 {
-            @float.neg_infinity
+          let mut sum = 0.0
+          let mut count = 0
+          for kk in 0..<k_n {
+            let mut off = 0
+            let mut inside = true
+            let mut in_padded = true
+            for d in 0..<k {
+              let p = start[d] + koff[kk * k + d]
+              if p < 0 || p >= in_sp[d] {
+                inside = false
+              }
+              if p < -pb[d] || p >= in_sp[d] + pe[d] {
+                in_padded = false
+              }
+              off += p * in_str[d]
+            }
+            if inside {
+              sum = sum + xf[xbase + off].to_double()
+              count += 1
+            } else if include_pad && in_padded {
+              count += 1
+            }
+          }
+          yf[out_i] = if count == 0 {
+            @float.not_a_number
           } else {
-            Float::from_double(best)
+            Float::from_double(sum / count.to_double())
           }
-        }
-        let flat = if col_major { best_cm } else { best_idx }
-        indices[out_i] = (plane * in_hw + flat).to_int64()
-      } else {
-        let mut sum = 0.0
-        let mut count = 0
-        for kk in 0..<k_n {
-          let mut off = 0
-          let mut inside = true
-          let mut in_padded = true
-          for d in 0..<k {
-            let p = start[d] + koff[kk * k + d]
-            if p < 0 || p >= in_sp[d] {
-              inside = false
-            }
-            if p < -pb[d] || p >= in_sp[d] + pe[d] {
-              in_padded = false
-            }
-            off += p * in_str[d]
-          }
-          if inside {
-            sum = sum + xf[xbase + off].to_double()
-            count += 1
-          } else if include_pad && in_padded {
-            count += 1
-          }
-        }
-        yf[out_i] = if count == 0 {
-          @float.not_a_number
-        } else {
-          Float::from_double(sum / count.to_double())
         }
       }
     }
@@ -760,6 +785,165 @@ fn pool(
     [y, tensor_new(out_shape, I64(indices))]
   } else {
     [y]
+  }
+}
+
+///|
+/// Valid tap range of one spatial dimension for every output position:
+/// taps t in [lo, hi] read inside the input, and `padded` counts the taps
+/// that fall inside the input or its explicit padding (for count_include_pad).
+fn pool_tap_ranges(
+  size : Int32,
+  out : Int32,
+  kernel : Int32,
+  stride : Int32,
+  dil : Int32,
+  pad_begin : Int32,
+  pad_end : Int32,
+) -> (FixedArray[Int32], FixedArray[Int32], FixedArray[Int32]) {
+  let lo = FixedArray::make(out, 0)
+  let hi = FixedArray::make(out, -1)
+  let padded = FixedArray::make(out, 0)
+  for o in 0..<out {
+    let st = o * stride - pad_begin
+    let mut first = -1
+    let mut last = -1
+    let mut cnt = 0
+    for t in 0..<kernel {
+      let p = st + t * dil
+      if p >= 0 && p < size {
+        if first < 0 {
+          first = t
+        }
+        last = t
+      }
+      if p >= -pad_begin && p < size + pad_end {
+        cnt += 1
+      }
+    }
+    if first >= 0 {
+      lo[o] = first
+      hi[o] = last
+    }
+    padded[o] = cnt
+  }
+  (lo, hi, padded)
+}
+
+///|
+/// 2-D float MaxPool / AveragePool. Same results as the generic N-d loop in
+/// `pool`: taps are visited in the same row-major order, out-of-input taps are
+/// skipped (they never contribute there either), MaxPool keeps the first
+/// maximum and lets the first NaN win, and AveragePool sums in Double in the
+/// same order and divides by the same count. Only the per-tap index
+/// arithmetic and bounds tests are hoisted out of the loops.
+fn pool2d_f32(
+  xf : FixedArray[Float],
+  yf : FixedArray[Float],
+  indices : FixedArray[Int64],
+  planes : Int32,
+  in_sp : FixedArray[Int32],
+  out_sp : FixedArray[Int32],
+  win : Window,
+  pb : FixedArray[Int32],
+  pe : FixedArray[Int32],
+  is_max : Bool,
+  include_pad : Bool,
+  col_major : Bool,
+) -> Unit {
+  let ih = in_sp[0]
+  let iw = in_sp[1]
+  let oh = out_sp[0]
+  let ow = out_sp[1]
+  let sy = win.strides[0]
+  let sx = win.strides[1]
+  let dy = win.dilations[0]
+  let dx = win.dilations[1]
+  let (ylo, yhi, ypad) = pool_tap_ranges(
+    ih,
+    oh,
+    win.kernel[0],
+    sy,
+    dy,
+    pb[0],
+    pe[0],
+  )
+  let (xlo, xhi, xpad) = pool_tap_ranges(
+    iw,
+    ow,
+    win.kernel[1],
+    sx,
+    dx,
+    pb[1],
+    pe[1],
+  )
+  if planes * ih * iw > xf.length() ||
+    planes * oh * ow > yf.length() ||
+    (is_max && planes * oh * ow > indices.length()) {
+    abort("pool2d_f32: buffers too small")
+  }
+  for plane in 0..<planes {
+    let xbase = plane * ih * iw
+    let ybase = plane * oh * ow
+    for oy in 0..<oh {
+      let y0 = oy * sy - pb[0]
+      let ky0 = ylo[oy]
+      let ky1 = yhi[oy]
+      for ox in 0..<ow {
+        let x0 = ox * sx - pb[1]
+        let kx0 = xlo[ox]
+        let kx1 = xhi[ox]
+        let out_i = ybase + oy * ow + ox
+        if is_max {
+          let mut best : Float = @float.neg_infinity
+          let mut best_y = -1
+          let mut best_x = -1
+          for ky in ky0..<=ky1 {
+            let iy = y0 + ky * dy
+            let row = xbase + iy * iw
+            for kx in kx0..<=kx1 {
+              let ix = x0 + kx * dx
+              let v = xf.unsafe_get(row + ix)
+              if best_y < 0 || v > best || (v.is_nan() && !best.is_nan()) {
+                best = v
+                best_y = iy
+                best_x = ix
+              }
+            }
+          }
+          yf.unsafe_set(out_i, best)
+          let flat = if best_y < 0 {
+            -1
+          } else if col_major {
+            best_y + best_x * ih
+          } else {
+            best_y * iw + best_x
+          }
+          indices.unsafe_set(out_i, (plane * ih * iw + flat).to_int64())
+        } else {
+          let mut sum = 0.0
+          for ky in ky0..<=ky1 {
+            let row = xbase + (y0 + ky * dy) * iw
+            for kx in kx0..<=kx1 {
+              sum = sum + xf.unsafe_get(row + x0 + kx * dx).to_double()
+            }
+          }
+          let count = if include_pad {
+            ypad[oy] * xpad[ox]
+          } else {
+            (ky1 - ky0 + 1) * (kx1 - kx0 + 1)
+          }
+          yf.unsafe_set(
+            out_i,
+            if count == 0 {
+              @float.not_a_number
+            } else {
+              Float::from_double(sum / count.to_double())
+            },
+          )
+        }
+      }
+    }
   }
 }
 

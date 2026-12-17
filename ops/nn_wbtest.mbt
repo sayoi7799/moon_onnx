@@ -88,3 +88,78 @@ test "depthwise fast path is bit-identical to the per-pixel loop" {
     }
   }
 }
+
+///|
+test "2-D pooling fast path matches the generic N-d loop" {
+  // (h, w, kh, kw, stride, dilation, pads [t, l, b, r], auto_pad, ceil_mode)
+  let cases : Array[
+    (Int32, Int32, Int32, Int32, Int32, Int32, FixedArray[Int32], String, Bool),
+  ] = [
+    (8, 8, 3, 3, 2, 1, [0, 0, 0, 0], "NOTSET", false),
+    (7, 9, 3, 3, 2, 1, [1, 1, 1, 1], "NOTSET", true),
+    (13, 13, 3, 3, 2, 1, [0, 0, 0, 0], "NOTSET", true),
+    (6, 5, 2, 3, 1, 2, [1, 0, 2, 1], "NOTSET", false),
+    (5, 7, 3, 2, 3, 1, [0, 0, 0, 0], "SAME_UPPER", false),
+    (5, 7, 4, 4, 2, 1, [0, 0, 0, 0], "SAME_LOWER", false),
+    (4, 4, 5, 5, 1, 1, [2, 2, 2, 2], "NOTSET", false),
+  ]
+  for t, cs in cases {
+    let (h, wd, kh, kw, s, d, pads, auto_pad, ceil_mode) = cs
+    let win = {
+      kernel: [kh, kw],
+      strides: [s, s],
+      dilations: [d, d],
+      pads,
+      auto_pad,
+      ceil_mode,
+    }
+    let data = lcg_floats(20 * t + 1, 2 * 3 * h * wd)
+    // exact ties and a NaN exercise the first-maximum and NaN rules
+    data[1] = data[0]
+    data[5] = data[4]
+    // plane 2: first two rows are one large value, so windows there have tied maxima
+    for i in 0..<(2 * wd) {
+      data[2 * h * wd + i] = 50.0
+    }
+    if t % 2 == 1 {
+      data[h * wd + 2] = @float.not_a_number
+    }
+    let x = @tensor.Tensor::new([2, 3, h, wd], F32(data))
+    for mode in ["max", "avg"] {
+      for include_pad in [false, true] {
+        for col_major in [false, true] {
+          let fast = pool(x, win, mode, include_pad, col_major)
+          let slow = pool(
+            x,
+            win,
+            mode,
+            include_pad,
+            col_major,
+            allow_fast=false,
+          )
+          let label = "case \{t} \{mode} pad=\{include_pad} cm=\{col_major}"
+          assert_eq(
+            Array::from_fixed_array(fast[0].shape()),
+            Array::from_fixed_array(slow[0].shape()),
+            msg=label,
+          )
+          let a = fast[0].to_f32_array()
+          let b = slow[0].to_f32_array()
+          for i in 0..<a.length() {
+            // all NaNs are the same NaN for this comparison
+            let same = (a[i].is_nan() && b[i].is_nan()) ||
+              a[i].reinterpret_as_uint() == b[i].reinterpret_as_uint()
+            assert_true(same, msg="\{label}, element \{i}: \{a[i]} vs \{b[i]}")
+          }
+          if mode == "max" {
+            assert_eq(
+              Array::from_fixed_array(fast[1].to_i64_array()),
+              Array::from_fixed_array(slow[1].to_i64_array()),
+              msg=label,
+            )
+          }
+        }
+      }
+    }
+  }
+}
