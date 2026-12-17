@@ -19,6 +19,15 @@ All notable changes to moon_onnx. The format follows
   top-5).
 - `scripts/gen_samples.py` reproduces the demo and CLI sample images.
 - Chinese README (`README.zh.md`) and this changelog.
+- `bench/compare_matrixlt`: side-by-side comparison with matrixlt/onnx (0.2.0
+  from mooncakes.io and GitHub HEAD 7e8c535) on all 1,847 official ONNX backend
+  tests and the four models on native, wasm-gc and js, each engine in its own
+  process. Results in `bench/results/`, wrong results of matrixlt/onnx as
+  minimal reproductions in `docs/matrixlt-findings.md`, and a measured
+  comparison section in both READMEs. moon_onnx: 0 wrong results without an
+  error on 1,792 runnable tests. Not part of the published package.
+- `scripts/fetch_test_data.py --all` downloads every node test (for the
+  comparison), and retries transient download errors.
 
 ## [0.1.1] - 2026-12-08
 

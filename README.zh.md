@@ -66,15 +66,52 @@ output 10 scores
 | [OJII3/onnxruntime_web](https://github.com/OJII3/onnxruntime_web) | onnxruntime-web 的绑定，只能用在浏览器 | 同上；不用另外带一个 JavaScript 或 WASM 运行时 |
 | [QUHONGYE-gif/modelhub](https://github.com/QUHONGYE-gif/modelhub) | 内含一个纯 MoonBit 的 ONNX 执行器，有 11 个算子（Gemm、MatMul、Add、Relu 等），只能跑小型全连接模型 | 46 个算子，包括卷积、池化、归一化和形状算子；能跑 ResNet-18 这样的卷积网络；按版本处理 opset 1 到 25 的算子语义，并用官方 backend 测试衡量 |
 | soehi/moonlm、majikxu/laya 等 | 针对某一种模型结构手写的推理 | 能读取任何只用到支持范围内算子的 ONNX 文件 |
-| [matrixlt/onnx](https://github.com/matrixlt/moon-onnx) | 同样是纯 MoonBit 的 ONNX 引擎（native、wasm、wasm-gc、js）。据其 README：45 个算子，包括 LSTM、Resize、LayerNormalization 和量化算子，opset 6–18，支持 float16/int8，有 V128 SIMD 后端、内存池，以及把模型编译成 MoonBit 源码的 AOT 编译器 | 见下文 |
+| [matrixlt/onnx](https://github.com/matrixlt/moon-onnx) | 同样是纯 MoonBit 的 ONNX 引擎（native、wasm、wasm-gc、js），有 V128 SIMD 内核、图融合，以及把模型编译成 MoonBit 源码的 AOT 编译器。它 GitHub 上的 HEAD（7e8c535）支持的算子（LLM 注意力、量化、Resize、LayerNorm 等）远多于 mooncakes.io 上发布的 0.2.0 | 见下文的实测对比 |
 
-**moon_onnx 与 matrixlt/onnx。** 两个项目有重叠：都在多个后端上用纯 MoonBit 读取标准 ONNX 文件。matrixlt/onnx 侧重速度和覆盖面：SIMD 内核、预先编译，以及量化和循环网络算子，这些 moon_onnx 都没有。moon_onnx 侧重结果正确、可以验证：
+### moon_onnx 与 matrixlt/onnx 的实测对比
 
-- ONNX 官方 backend 测试放在 `moon test` 里，三个后端都跑，逐算子结果公开在下文。
-- 算子语义按版本处理，从 opset 1 到 opset 25，版本表由 `onnx.defs` 生成。
-- 不支持的算子、属性、数据类型一律在加载时拒绝，并指出节点。
+两个引擎在同一台机器上、用同样的测试和输入运行，对比程序见 [`bench/compare_matrixlt`](bench/compare_matrixlt/run.py)。每个引擎都在单独的进程里运行，一个崩溃或卡住不会影响其他引擎。matrixlt 测了两个版本：**0.2.0**（`moon add matrixlt/onnx` 装到的版本）和 **HEAD 7e8c535**（2026-11-29，即它 README 里那些数字对应的代码）。完整表格见 [`bench/results/summary.md`](bench/results/summary.md)，原始数据在 `bench/results/*.csv`。
 
-我们还没有用同一套官方测试和模型跑过 matrixlt/onnx，这项对比已列入计划，完成后补在这里。在那之前，上面关于它的功能描述取自它的 README，不是我们测出来的。
+**ONNX 官方 backend 测试。** 这次用的是 onnx v1.22.0 的*全部*测试，不限于我们的 MVP 范围：1,765 个 node 测试加 82 个 pytorch-converted 测试。其中 55 个的输入或输出是序列、可选值或字符串，对比程序没法喂数据，剩下 1,792 个。以下结果都在 native 后端上得出，「算对」采用官方误差标准（rtol 1e-3，atol 1e-7）。
+
+| 引擎 | 算对 | **算错但没报错** | 加载时拒绝 | 运行时报错 |
+|---|---:|---:|---:|---:|
+| moon_onnx | 421 | **0** | 1,367 | 4 ¹ |
+| matrixlt 0.2.0（Scalar / Simd） | 298 / 297 | **14 / 15** | 1,369 | 111 |
+| matrixlt HEAD（Scalar / Simd） | 1,107 / 1,106 | **15 / 15** ² | 632 | 38 ¹ |
+
+¹ 含 4 个 `test_training_dropout*` 测试，它们的期望输出是随机生成的。我们在运行时报错拒绝；matrixlt 则原样返回输入。
+² Simd 后端另有一个测试（`test_mish_expanded`）只在 atol 1e-4 下才算对。
+
+**四个模型**，每个 5 组输入，与 onnxruntime 对照。moon_onnx 和 matrixlt HEAD（Scalar）在三个后端上前 5 名都是 20/20 一致，最大误差 1.5e-3，全部出现在数值为几百的 MNIST 输出上。matrixlt 0.2.0 加载不了 SqueezeNet 1.1（`UnsupportedOp(Dropout)`）。Simd 后端在 native 和 wasm-gc 上正常，在 js 上超时（6 次运行超过 120 秒）。
+
+**速度**：ResNet-18，每张图的毫秒数，单线程，release 构建：
+
+| | native | wasm-gc | js |
+|---|---:|---:|---:|
+| moon_onnx | 1,020 | 901 | 3,366 |
+| matrixlt 0.2.0 Scalar / Simd | 1,006 / 141 | 872 / 559 | 3,443 / 超时 |
+| matrixlt HEAD Scalar / Simd | 397 / **96** | 1,080 / 835 | 1,981 / 超时 |
+
+**matrixlt 领先的地方**
+- **native 上的速度。** HEAD 开启 SIMD 后，ResNet-18 比 moon_onnx 快约 10 倍（96 毫秒对 1,020 毫秒）。不开 SIMD 也快约 2.6 倍，靠的是算子融合、不走 im2col 的 1×1 卷积和预先打包的权重。在 js 上，它的 Scalar 后端快约 1.7 倍。
+- **覆盖范围。** HEAD 算对 1,107 个官方测试，我们是 421 个。它覆盖了 115 个我们拒绝的算子类别，包括注意力、LayerNormalization、RMSNorm、Resize、ConvTranspose、量化、LSTM 和 int8 张量。它还有 AOT 编译器，我们没有。
+
+**moon_onnx 领先的地方**
+- **不会悄悄算错。** 1,792 个官方测试里，moon_onnx 没有一次在不报错的情况下给出错误结果：凡是算不对的，都会被拒绝，并指出是哪个节点。matrixlt 有 15 个测试不报错却返回了错误的数值或类型。这些都整理成了最小复现，见 [docs/matrixlt-findings.md](docs/matrixlt-findings.md)：
+  - Resize 的几种插值模式；
+  - 空集上的 ReduceMax/ReduceMin；
+  - 转成 float16/bfloat16 的 Cast，输出却是 float32；
+  - `storage_order=1` 时 MaxPool 的 Indices；
+  - 按块的 DequantizeLinear；
+  - 以及仅在 0.2.0 中出现的：池化的 `ceil_mode`、AveragePool 的 dilations、min > max 时的 Clip。
+- **装到的就是测过的。** mooncakes.io 上的 moon_onnx 0.1.x，就是 CI 在 Linux、macOS、Windows 上测试的同一份代码。matrixlt 发布的 0.2.0 和它 GitHub 上的 HEAD 不同：加载不了 SqueezeNet，官方测试里有 111 个运行时报错。
+- **wasm-gc 和 js。** 在 wasm-gc 上，两者跑 ResNet-18 的速度相差约 10% 以内。我们的标量代码在每个后端上都一样，所以 js 上没有超时。
+
+moon_onnx 的后续计划，来自 matrixlt 能算对、我们却拒绝的算子：
+- 常用的视觉和 Transformer 算子：LayerNormalization、Gelu/Erf、Split、Where 及比较/逻辑算子、Resize、ConvTranspose、HardSigmoid/HardSwish、PRelu/Elu/Softplus、Instance/GroupNormalization、ReduceMin/ReduceL2/ReduceProd、ArgMin、TopK、Tile、Range、CumSum、GatherElements/GatherND/ScatterND、DepthToSpace、GlobalMaxPool、Floor/Ceil/Round、CastLike；
+- int8 张量；
+- 之后再做 LLM 用的注意力、RMSNormalization、RotaryEmbedding。
 
 ## API
 

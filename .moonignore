@@ -17,6 +17,7 @@ tests/
 testdata/
 scripts/
 web/
+bench/
 examples/
 项目申报书_moon_onnx.md
 proposal.md

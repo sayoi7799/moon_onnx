@@ -11,7 +11,7 @@ repository tree. Files go to .cache/node and .cache/pytorch-converted.
 Only node tests whose operator is in the MVP set are downloaded in full; for
 the others only model.onnx is fetched (needed to know the operator).
 
-Run: .cache/venv/Scripts/python scripts/fetch_test_data.py
+Run: .cache/venv/Scripts/python scripts/fetch_test_data.py [--all]
 """
 
 import concurrent.futures as cf
@@ -19,6 +19,7 @@ import hashlib
 import json
 import os
 import sys
+import time
 import urllib.request
 
 import onnx
@@ -61,8 +62,15 @@ def fetch(kind, entry):
                 return
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     req = urllib.request.Request(RAW + kind + "/" + entry["path"], headers={"User-Agent": "moon_onnx-test-fetch"})
-    with urllib.request.urlopen(req) as r:
-        data = r.read()
+    for attempt in range(4):  # retry transient network errors
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                data = r.read()
+            break
+        except OSError:
+            if attempt == 3:
+                raise
+            time.sleep(2 * (attempt + 1))
     if blob_sha(data) != entry["sha"]:
         raise RuntimeError(f"hash mismatch for {kind}/{entry['path']}")
     with open(dest, "wb") as f:
@@ -90,11 +98,15 @@ def main():
         ops[test] = node_op(os.path.join(CACHE, "node", test))
     family = {t: test_family(t, ops) for t in ops}
     wanted = {t for t, op in family.items() if op in MVP_OPS}
-    rest = [e for e in node if e["path"].split("/")[0] in wanted and not e["path"].endswith("/model.onnx")]
+    # --all: every node test (used by bench/compare_matrixlt, not by moon test)
+    download = set(ops) if "--all" in sys.argv else wanted
+    rest = [e for e in node if e["path"].split("/")[0] in download and not e["path"].endswith("/model.onnx")]
     list(pool.map(lambda e: fetch("node", e), rest))
     with open(os.path.join(CACHE, "node_ops.json"), "w") as f:
         json.dump({t: family[t] for t in sorted(wanted)}, f, indent=0)
-    print(f"node: {len(models)} tests listed, {len(wanted)} use MVP operators")
+    with open(os.path.join(CACHE, "node_families_all.json"), "w") as f:
+        json.dump({t: family[t] for t in sorted(ops)}, f, indent=0)
+    print(f"node: {len(models)} tests listed, {len(wanted)} use MVP operators, {len(download)} downloaded")
     pt = subtree("pytorch-converted")
     list(pool.map(lambda e: fetch("pytorch-converted", e), pt))
     print(f"pytorch-converted: {len(pt)} files")
