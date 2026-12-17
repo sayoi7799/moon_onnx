@@ -478,26 +478,86 @@ fn conv2d_depthwise(
   let ow = out_sp[1]
   let kh = kernel[0]
   let kw = kernel[1]
+  let sy = strides[0]
+  let sx = strides[1]
+  let dy = dil[0]
+  let dx = dil[1]
+  // Output range whose whole window lies inside the input (no padding taps):
+  // o * s - p >= 0 and o * s - p + (k - 1) * d <= size - 1.
+  let interior = fn(
+    size : Int32,
+    out : Int32,
+    s : Int32,
+    p : Int32,
+    k : Int32,
+    d : Int32,
+  ) {
+    let lo = (p + s - 1) / s
+    let last = size - 1 - (k - 1) * d + p
+    let hi = if last < 0 { -1 } else { last / s }
+    let hi = if hi > out - 1 { out - 1 } else { hi }
+    (lo, hi)
+  }
+  let (oy_lo, oy_hi) = interior(ih, oh, sy, pb[0], kh, dy)
+  let (ox_lo, ox_hi) = interior(iw, ow, sx, pb[1], kw, dx)
+  if n * c * ih * iw > x.length() ||
+    n * c * oh * ow > y.length() ||
+    c * kh * kw > w.length() {
+    abort("conv2d_depthwise: buffers too small")
+  }
   for img in 0..<n {
     for ch in 0..<c {
       let xb = (img * c + ch) * ih * iw
       let yb = (img * c + ch) * oh * ow
       let wb = ch * kh * kw
-      for oy in 0..<oh {
-        for ox in 0..<ow {
-          let mut acc : Float = 0.0
-          for ki in 0..<kh {
-            let iy = oy * strides[0] - pb[0] + ki * dil[0]
-            if iy >= 0 && iy < ih {
-              for kj in 0..<kw {
-                let ix = ox * strides[1] - pb[1] + kj * dil[1]
-                if ix >= 0 && ix < iw {
-                  acc = acc + w[wb + ki * kw + kj] * x[xb + iy * iw + ix]
-                }
+      // Border pixel: some taps may fall into the padding.
+      let border = fn(oy : Int32, ox : Int32) {
+        let mut acc : Float = 0.0
+        for ki in 0..<kh {
+          let iy = oy * sy - pb[0] + ki * dy
+          if iy >= 0 && iy < ih {
+            for kj in 0..<kw {
+              let ix = ox * sx - pb[1] + kj * dx
+              if ix >= 0 && ix < iw {
+                acc = acc + w[wb + ki * kw + kj] * x[xb + iy * iw + ix]
               }
             }
           }
-          y[yb + oy * ow + ox] = acc
+        }
+        y[yb + oy * ow + ox] = acc
+      }
+      for oy in 0..<oh {
+        if oy < oy_lo || oy > oy_hi || ox_lo > ox_hi {
+          for ox in 0..<ow {
+            border(oy, ox)
+          }
+          continue
+        }
+        for ox in 0..<ox_lo {
+          border(oy, ox)
+        }
+        // Interior: every tap is inside the input. Each output starts at 0
+        // and adds the taps in the same (ki, kj) order as `border`, so the
+        // result is bit-identical; looping over ox innermost streams rows.
+        let yrow = yb + oy * ow
+        for ox in ox_lo..<=ox_hi {
+          y.unsafe_set(yrow + ox, 0.0)
+        }
+        for ki in 0..<kh {
+          let xrow = xb + (oy * sy - pb[0] + ki * dy) * iw - pb[1]
+          for kj in 0..<kw {
+            let wv = w.unsafe_get(wb + ki * kw + kj)
+            let xoff = xrow + kj * dx
+            for ox in ox_lo..<=ox_hi {
+              y.unsafe_set(
+                yrow + ox,
+                y.unsafe_get(yrow + ox) + wv * x.unsafe_get(xoff + ox * sx),
+              )
+            }
+          }
+        }
+        for ox in (ox_hi + 1)..<ow {
+          border(oy, ox)
         }
       }
     }
