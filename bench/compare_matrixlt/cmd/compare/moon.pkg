@@ -1,0 +1,15 @@
+import {
+  "sayoi7799/moon_onnx/proto",
+  "sayoi7799/moon_onnx/tensor",
+  "sayoi7799/moon_onnx/runtime",
+  "sayoi7799/moon_onnx/fileio",
+  "matrixlt/onnx",
+  "matrixlt/onnx/session",
+  "matrixlt/tensor" @mt,
+  "moonbitlang/core/env",
+  "moonbitlang/core/double",
+  "moonbitlang/core/string",
+  "moonbitlang/core/encoding/base64",
+}
+
+pkgtype(kind: "executable")
