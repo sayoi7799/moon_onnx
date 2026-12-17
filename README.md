@@ -82,24 +82,89 @@ on mooncakes.io.
 | [OJII3/onnxruntime_web](https://github.com/OJII3/onnxruntime_web) | Bindings to onnxruntime-web; browser only | Same as above; no JavaScript or WASM runtime to ship alongside |
 | [QUHONGYE-gif/modelhub](https://github.com/QUHONGYE-gif/modelhub) | Contains a pure-MoonBit ONNX executor with 11 operators (Gemm, MatMul, Add, Relu, ...) for small fully-connected models | 46 operators including convolution, pooling, normalization and shape operators. Runs CNNs such as ResNet-18. Handles operator versions from opset 1 to 25, and is measured against the official backend tests |
 | soehi/moonlm, majikxu/laya, ... | Inference hand-written for one specific model architecture | Reads any ONNX file whose operators are in the supported set |
-| [matrixlt/onnx](https://github.com/matrixlt/moon-onnx) | Also a pure-MoonBit ONNX engine (native, wasm, wasm-gc, js). According to its README: 45 operators including LSTM, Resize, LayerNormalization and quantized ops, opset 6–18, float16/int8, a V128 SIMD backend, buffer pooling, and an AOT compiler that turns a model into MoonBit source | See below |
+| [matrixlt/onnx](https://github.com/matrixlt/moon-onnx) | Also a pure-MoonBit ONNX engine (native, wasm, wasm-gc, js) with V128 SIMD kernels, graph fusions and an AOT compiler that turns a model into MoonBit source. Its GitHub HEAD (7e8c535) covers far more operators (LLM attention, quantization, Resize, LayerNorm, ...) than the 0.2.0 published on mooncakes.io | Measured side by side below |
 
-**moon_onnx vs matrixlt/onnx.** The two projects overlap: both read standard
-ONNX files in pure MoonBit on several backends. matrixlt/onnx focuses on
-speed and breadth: SIMD kernels, ahead-of-time compilation, and quantized
-and recurrent operators, which moon_onnx does not have. moon_onnx focuses on
-verifiable correctness:
+### moon_onnx vs matrixlt/onnx, measured
 
-- The official ONNX backend tests run inside `moon test` on all three
-  backends, and the per-operator results are published below.
-- Operator semantics are resolved per version, from opset 1 to opset 25,
-  using tables generated from `onnx.defs`.
-- Every unsupported operator, attribute or dtype is rejected at load time,
-  naming the node.
+Both engines were run on the same machine, with the same tests and inputs, through
+[`bench/compare_matrixlt`](bench/compare_matrixlt/run.py). Every engine ran in
+its own process, so a crash or hang in one cannot affect another. Two matrixlt
+versions were tested: **0.2.0** (what `moon add matrixlt/onnx` installs) and
+**HEAD 7e8c535** (2026-11-29, the code its README numbers describe). Full tables:
+[`bench/results/summary.md`](bench/results/summary.md). Raw data:
+`bench/results/*.csv`.
 
-We have not yet run matrixlt/onnx against the same official tests and models;
-that comparison is planned and will be added here. Until then, the feature
-list above is taken from its README, not from our measurements.
+**Official ONNX backend tests.** This run used *all* tests of onnx v1.22.0,
+not just our MVP scope: 1,765 node tests plus 82 pytorch-converted tests. 55 of
+them have sequence/optional/string inputs or outputs that the harness cannot
+feed, which leaves 1,792. Results are from the native backend. "Correct" uses
+the official tolerance (rtol 1e-3, atol 1e-7).
+
+| Engine | correct | **wrong, without an error** | rejected at load | error at run time |
+|---|---:|---:|---:|---:|
+| moon_onnx | 421 | **0** | 1,367 | 4 ¹ |
+| matrixlt 0.2.0 (Scalar / Simd) | 298 / 297 | **14 / 15** | 1,369 | 111 |
+| matrixlt HEAD (Scalar / Simd) | 1,107 / 1,106 | **15 / 15** ² | 632 | 38 ¹ |
+
+¹ Includes the 4 `test_training_dropout*` tests, whose expected output is random.
+We reject them with a run-time error; matrixlt returns the input unchanged.
+² The Simd backend gets one more test (`test_mish_expanded`) right only at atol 1e-4.
+
+**Four models**, 5 inputs each, compared with onnxruntime. moon_onnx and
+matrixlt HEAD (Scalar) match onnxruntime's top-5 on 20/20 on all three backends,
+with a maximum error of 1.5e-3, all of it on MNIST logits in the hundreds.
+matrixlt 0.2.0 cannot load SqueezeNet 1.1 (`UnsupportedOp(Dropout)`). The Simd
+backends work on native and wasm-gc but time out on js (over 120 s for 6 runs).
+
+**Speed**, ResNet-18, ms per image, single thread, release build:
+
+| | native | wasm-gc | js |
+|---|---:|---:|---:|
+| moon_onnx | 1,020 | 901 | 3,366 |
+| matrixlt 0.2.0 Scalar / Simd | 1,006 / 141 | 872 / 559 | 3,443 / timeout |
+| matrixlt HEAD Scalar / Simd | 397 / **96** | 1,080 / 835 | 1,981 / timeout |
+
+**Where matrixlt is ahead**
+- **Speed on native.** HEAD with SIMD is about 10× faster than moon_onnx on
+  ResNet-18 (96 vs 1,020 ms), and its scalar code is about 2.6× faster
+  (fusions, a 1×1 convolution without im2col, prepacked weights). On js its
+  scalar backend is about 1.7× faster.
+- **Breadth.** HEAD computes 1,107 official tests correctly against our 421. It
+  covers 115 operator families that we reject, including attention,
+  LayerNormalization, RMSNorm, Resize, ConvTranspose, quantization, LSTM and
+  int8 tensors. It also has an AOT compiler, which we do not.
+
+**Where moon_onnx is ahead**
+- **No silent wrong results.** Out of 1,792 official tests, moon_onnx never
+  returned a wrong result without an error: every test it cannot do correctly
+  is rejected and names the node. matrixlt returned wrong values or dtypes with
+  no error in 15 tests. These are listed with minimal reproductions in
+  [docs/matrixlt-findings.md](docs/matrixlt-findings.md):
+  - Resize interpolation modes;
+  - ReduceMax/ReduceMin on an empty set;
+  - Cast to float16/bfloat16 (the output is float32);
+  - MaxPool indices with `storage_order=1`;
+  - blocked DequantizeLinear;
+  - and, in 0.2.0 only, pooling with `ceil_mode`, AveragePool dilations, and
+    Clip with min > max.
+- **What you install is what is tested.** moon_onnx 0.1.x on mooncakes.io is
+  the same code CI tests on Linux, macOS and Windows. matrixlt's published
+  0.2.0 differs from its GitHub HEAD: it cannot load SqueezeNet, and it has
+  111 run-time errors on official tests.
+- **wasm-gc and js.** On wasm-gc the two engines are within about 10% of each
+  other on ResNet-18. Our scalar code is the same on every backend, so nothing
+  times out on js.
+
+Next steps for moon_onnx, from the operators matrixlt runs correctly and we
+reject:
+- common vision and transformer operators: LayerNormalization, Gelu/Erf,
+  Split, Where and the comparison/logical operators, Resize, ConvTranspose,
+  HardSigmoid/HardSwish, PRelu/Elu/Softplus, Instance/GroupNormalization,
+  ReduceMin/ReduceL2/ReduceProd, ArgMin, TopK, Tile, Range, CumSum,
+  GatherElements/GatherND/ScatterND, DepthToSpace, GlobalMaxPool,
+  Floor/Ceil/Round and CastLike;
+- int8 tensors;
+- later, attention, RMSNormalization and RotaryEmbedding for LLMs.
 
 ## API
 
