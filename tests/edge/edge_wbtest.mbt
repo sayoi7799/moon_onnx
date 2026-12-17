@@ -279,3 +279,16 @@ test "Conv + BatchNormalization folding matches onnxruntime" {
 test "training-mode BatchNormalization after Conv is still rejected" {
   expect_load_error("conv_bn_training", ["bn_train", "training_mode=1"])
 }
+
+///|
+test "a folded BatchNormalization is still listed among the operators" {
+  let ops = @runtime.Session::from_bytes(model_bytes("fuse_conv_bn")).operators()
+  assert_true(
+    ops.iter().any(fn(o) { o.has_prefix("BatchNormalization-") }),
+    msg=ops.join(" "),
+  )
+  assert_true(
+    ops.iter().any(fn(o) { o.has_prefix("Conv-") }),
+    msg=ops.join(" "),
+  )
+}

@@ -127,6 +127,8 @@ pub struct Model {
   /// Slots to drop after each step.
   release : Array[Array[Int32]]
   node_count : Int32
+  /// Versioned labels of nodes folded away at load (still part of the graph).
+  priv folded_ops : Array[String]
 }
 
 ///|
@@ -164,10 +166,10 @@ pub fn Model::node_count(self : Model) -> Int32 {
 pub fn Model::operators(self : Model) -> Array[String] {
   let seen : Map[String, Bool] = Map([])
   let out = []
-  for s in self.steps {
-    if !seen.contains(s.label) {
-      seen[s.label] = true
-      out.push(s.label)
+  for label in [..self.steps.map(fn(s) { s.label }), ..self.folded_ops] {
+    if !seen.contains(label) {
+      seen[label] = true
+      out.push(label)
     }
   }
   out.sort()
@@ -301,7 +303,7 @@ pub fn load(bytes : BytesView) -> Model raise OnnxError {
     input_slots.push(id)
   }
   // fold Conv + BatchNormalization pairs into the Conv weights
-  let (nodes, orig_index) = fuse_conv_batchnorm(
+  let (nodes, orig_index, folded_ops) = fuse_conv_batchnorm(
     g.nodes,
     opset,
     g.outputs.map(fn(vi) { vi.name }),
@@ -532,6 +534,7 @@ pub fn load(bytes : BytesView) -> Model raise OnnxError {
     steps,
     release,
     node_count: g.nodes.length(),
+    folded_ops,
   }
 }
 

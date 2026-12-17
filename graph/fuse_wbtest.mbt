@@ -50,7 +50,7 @@ fn fuse_ops(
     table[c] = @tensor.Tensor::f32(shape, Array::make(m, (1.0 : Float)))
   }
   let added = []
-  let (out, orig) = fuse_conv_batchnorm(
+  let (out, orig, folded) = fuse_conv_batchnorm(
     nodes,
     opset,
     outputs,
@@ -59,6 +59,7 @@ fn fuse_ops(
     fn(n, _) { added.push(n) },
   )
   assert_eq(out.length(), orig.length())
+  assert_eq(folded.length(), nodes.length() - out.length())
   (out.map(fn(n) { n.op_type }), added.length())
 }
 

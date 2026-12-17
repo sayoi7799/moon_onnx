@@ -24,9 +24,10 @@
 /// Anything else is left alone, so unsupported or invalid nodes are still
 /// rejected by their own checks.
 ///
-/// Returns the rewritten node list and, for each node, its index in the
-/// original list (for error labels). New weight tensors are registered with
-/// `add_constant` under fresh names.
+/// Returns the rewritten node list, for each node its index in the original
+/// list (for error labels), and the versioned labels of the removed
+/// BatchNormalization nodes (so `Model::operators` still lists them). New
+/// weight tensors are registered with `add_constant` under fresh names.
 fn fuse_conv_batchnorm(
   nodes : Array[@proto.NodeProto],
   opset : Int32,
@@ -34,7 +35,7 @@ fn fuse_conv_batchnorm(
   constant : (String) -> @tensor.Tensor?,
   name_taken : (String) -> Bool,
   add_constant : (String, @tensor.Tensor) -> Unit,
-) -> (Array[@proto.NodeProto], Array[Int32]) {
+) -> (Array[@proto.NodeProto], Array[Int32], Array[String]) {
   let readers : Map[String, Int32] = Map([])
   let producer : Map[String, Int32] = Map([])
   for i, n in nodes {
@@ -54,6 +55,7 @@ fn fuse_conv_batchnorm(
   }
   let replaced : Map[Int32, @proto.NodeProto] = Map([])
   let removed : Map[Int32, Bool] = Map([])
+  let folded_labels = []
   let fresh = fn(base : String) {
     let mut name = base
     let mut k = 1
@@ -80,7 +82,7 @@ fn fuse_conv_batchnorm(
       !replaced.contains(ci) else {
       continue
     }
-    guard batchnorm_epsilon(bn, opset) is Some(eps) else { continue }
+    guard batchnorm_epsilon(bn, opset) is Some((eps, since)) else { continue }
     guard conv.inputs.length() >= 2 &&
       float_initializer(constant, conv.inputs[1]) is Some(w) else {
       continue
@@ -142,6 +144,7 @@ fn fuse_conv_batchnorm(
       attributes: conv.attributes,
     }
     removed[bi] = true
+    folded_labels.push("BatchNormalization-\{since}")
   }
   let out = []
   let orig = []
@@ -152,7 +155,7 @@ fn fuse_conv_batchnorm(
     out.push(replaced.get(i).unwrap_or(n))
     orig.push(i)
   }
-  (out, orig)
+  (out, orig, folded_labels)
 }
 
 ///|
@@ -161,9 +164,9 @@ fn is_default_domain(d : String) -> Bool {
 }
 
 ///|
-/// Epsilon of an inference-mode BatchNormalization that is safe to fold, or
-/// None when the node must keep its own checks.
-fn batchnorm_epsilon(bn : @proto.NodeProto, opset : Int32) -> Double? {
+/// Epsilon and resolved version of an inference-mode BatchNormalization that
+/// is safe to fold, or None when the node must keep its own checks.
+fn batchnorm_epsilon(bn : @proto.NodeProto, opset : Int32) -> (Double, Int32)? {
   let since = @ops.resolve_version("BatchNormalization", opset) catch {
     _ => return None
   }
@@ -189,7 +192,7 @@ fn batchnorm_epsilon(bn : @proto.NodeProto, opset : Int32) -> Double? {
   }
   try {
     ignore(attrs.float("momentum", 0.9))
-    Some(attrs.float("epsilon", 1.0e-5).to_double())
+    Some((attrs.float("epsilon", 1.0e-5).to_double(), since))
   } catch {
     _ => None
   }
