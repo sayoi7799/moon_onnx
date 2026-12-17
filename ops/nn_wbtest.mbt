@@ -163,3 +163,120 @@ test "2-D pooling fast path matches the generic N-d loop" {
     }
   }
 }
+
+///|
+/// The original im2col loop (bounds test per element).
+fn im2col_reference(
+  x : FixedArray[Float],
+  x_off : Int32,
+  channels : Int32,
+  in_sp : FixedArray[Int32],
+  out_sp : FixedArray[Int32],
+  kernel : FixedArray[Int32],
+  strides : FixedArray[Int32],
+  dil : FixedArray[Int32],
+  pb : FixedArray[Int32],
+  col : FixedArray[Float],
+) -> Unit {
+  let ih = in_sp[0]
+  let iw = in_sp[1]
+  let oh = out_sp[0]
+  let ow = out_sp[1]
+  let mut row = 0
+  for ci in 0..<channels {
+    let cbase = x_off + ci * ih * iw
+    for ki in 0..<kernel[0] {
+      for kj in 0..<kernel[1] {
+        for y in 0..<oh {
+          let iy = y * strides[0] - pb[0] + ki * dil[0]
+          for xo in 0..<ow {
+            let ix = xo * strides[1] - pb[1] + kj * dil[1]
+            col[row * oh * ow + y * ow + xo] = if iy < 0 ||
+              iy >= ih ||
+              ix < 0 ||
+              ix >= iw {
+              0.0
+            } else {
+              x[cbase + iy * iw + ix]
+            }
+          }
+        }
+        row += 1
+      }
+    }
+  }
+}
+
+///|
+test "im2col_2d matches the per-element loop" {
+  // (h, w, kh, kw, stride_h, stride_w, dilation, pad_top, pad_left)
+  let cases = [
+    (7, 7, 3, 3, 1, 1, 1, 1, 1),
+    (8, 9, 3, 3, 2, 2, 1, 1, 1),
+    (9, 9, 7, 7, 2, 2, 1, 3, 3),
+    (6, 10, 3, 3, 1, 3, 2, 2, 2),
+    (2, 2, 3, 3, 1, 1, 1, 1, 1),
+    (5, 4, 1, 5, 1, 1, 1, 0, 4),
+  ]
+  for t, cs in cases {
+    let (h, wd, kh, kw, s0, s1, d, p0, p1) = cs
+    let ch = 3
+    let oh = (h + 2 * p0 - ((kh - 1) * d + 1)) / s0 + 1
+    let ow = (wd + 2 * p1 - ((kw - 1) * d + 1)) / s1 + 1
+    let x_off = 4
+    let x = lcg_floats(30 * t + 1, x_off + ch * h * wd)
+    let len = ch * kh * kw * oh * ow
+    // got starts as garbage (as a reused scratch buffer would) and is longer
+    let expected = FixedArray::make(len, (0.0 : Float))
+    let got = lcg_floats(30 * t + 2, len + 9)
+    let in_sp : FixedArray[Int32] = [h, wd]
+    let out_sp : FixedArray[Int32] = [oh, ow]
+    let kernel : FixedArray[Int32] = [kh, kw]
+    let strides : FixedArray[Int32] = [s0, s1]
+    let dil : FixedArray[Int32] = [d, d]
+    let pb : FixedArray[Int32] = [p0, p1]
+    im2col_reference(
+      x, x_off, ch, in_sp, out_sp, kernel, strides, dil, pb, expected,
+    )
+    im2col_2d(x, x_off, ch, in_sp, out_sp, kernel, strides, dil, pb, got)
+    for i in 0..<len {
+      assert_eq(
+        got[i].reinterpret_as_uint(),
+        expected[i].reinterpret_as_uint(),
+        msg="case \{t}, element \{i}",
+      )
+    }
+  }
+}
+
+///|
+test "clamp_f32 matches the Relu and Clip expressions" {
+  let specials : Array[Float] = [
+    0.0, -0.0, 1.0, -1.0, 5.9, 6.0, 6.1, -7.5, @float.infinity, @float.neg_infinity,
+    @float.not_a_number, 1.0e-40, -1.0e-40,
+  ]
+  let a = FixedArray::makei(specials.length() + 50, fn(i) {
+    if i < specials.length() {
+      specials[i]
+    } else {
+      lcg_floats(99, 50)[i - specials.length()] * 10.0
+    }
+  })
+  let bits = fn(v : Float) {
+    if v.is_nan() {
+      0x7fc00000U
+    } else {
+      v.reinterpret_as_uint()
+    }
+  }
+  let relu = clamp_f32(a, 0.0, @float.infinity)
+  let clip = clamp_f32(a, 0.0, 6.0)
+  for i in 0..<a.length() {
+    let v = a[i]
+    let r : Float = if v < 0.0 { 0.0 } else { v }
+    let v1 : Float = if v < 0.0 { 0.0 } else { v }
+    let c : Float = if v1 > 6.0 { 6.0 } else { v1 }
+    assert_eq(bits(relu[i]), bits(r), msg="relu \{v}")
+    assert_eq(bits(clip[i]), bits(c), msg="clip \{v}")
+  }
+}

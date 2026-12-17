@@ -291,7 +291,7 @@ fn conv_f32(
     let col = if is_pointwise {
       FixedArray::make(0, (0.0 : Float))
     } else {
-      FixedArray::make(cg * ksz * out_hw, (0.0 : Float))
+      im2col_scratch(cg * ksz * out_hw)
     }
     for img in 0..<n {
       for g in 0..<group {
@@ -355,6 +355,20 @@ fn conv_f32(
 }
 
 ///|
+/// One im2col buffer shared by all Conv calls, grown on demand. im2col
+/// overwrites every element it hands to sgemm, so stale contents never leak
+/// into a result. The runtime is single-threaded on every backend.
+let im2col_buf : Ref[FixedArray[Float]] = Ref([])
+
+///|
+fn im2col_scratch(len : Int32) -> FixedArray[Float] {
+  if im2col_buf.val.length() < len {
+    im2col_buf.val = FixedArray::make(len, 0.0)
+  }
+  im2col_buf.val
+}
+
+///|
 /// col[(ci*kh + ki)*kw + kj, oh*ow_n + ow] = x[ci, oh*s0 - p0 + ki*d0, ow*s1 - p1 + kj*d1]
 fn im2col_2d(
   x : FixedArray[Float],
@@ -374,28 +388,48 @@ fn im2col_2d(
   let ow = out_sp[1]
   let kh = kernel[0]
   let kw = kernel[1]
+  let sy = strides[0]
+  let sx = strides[1]
+  if x_off + channels * ih * iw > x.length() ||
+    channels * kh * kw * oh * ow > col.length() {
+    abort("im2col_2d: buffers too small")
+  }
   let mut row = 0
   for ci in 0..<channels {
     let cbase = x_off + ci * ih * iw
     for ki in 0..<kh {
       for kj in 0..<kw {
         let rbase = row * oh * ow
+        // output columns xo whose input column ix = xo * sx - pb + kj * d
+        // lies inside [0, iw); everything else is zero padding
+        let shift = kj * dil[1] - pb[1]
+        let lo = if shift >= 0 { 0 } else { (-shift + sx - 1) / sx }
+        let last = iw - 1 - shift
+        let hi = if last < 0 { -1 } else { last / sx }
+        let hi = if hi > ow - 1 { ow - 1 } else { hi }
         for y in 0..<oh {
-          let iy = y * strides[0] - pb[0] + ki * dil[0]
+          let iy = y * sy - pb[0] + ki * dil[0]
           let obase = rbase + y * ow
-          if iy < 0 || iy >= ih {
+          if iy < 0 || iy >= ih || lo > hi {
             for xo in 0..<ow {
-              col[obase + xo] = 0.0
+              col.unsafe_set(obase + xo, 0.0)
             }
           } else {
-            let ibase = cbase + iy * iw
-            for xo in 0..<ow {
-              let ix = xo * strides[1] - pb[1] + kj * dil[1]
-              col[obase + xo] = if ix < 0 || ix >= iw {
-                0.0
-              } else {
-                x[ibase + ix]
+            let ibase = cbase + iy * iw + shift
+            for xo in 0..<lo {
+              col.unsafe_set(obase + xo, 0.0)
+            }
+            if sx == 1 {
+              for xo in lo..<=hi {
+                col.unsafe_set(obase + xo, x.unsafe_get(ibase + xo))
               }
+            } else {
+              for xo in lo..<=hi {
+                col.unsafe_set(obase + xo, x.unsafe_get(ibase + xo * sx))
+              }
+            }
+            for xo in (hi + 1)..<ow {
+              col.unsafe_set(obase + xo, 0.0)
             }
           }
         }
