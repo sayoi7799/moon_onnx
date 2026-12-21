@@ -22,8 +22,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NOTICES = "THIRD_PARTY_NOTICES.md"
 
 DATA_EXTENSIONS = (".onnx", ".pb", ".jpg", ".jpeg", ".png", ".ppm", ".bmp", ".gif")
-DATA_NAMES = ("synset.txt",)
-EMBEDDING_MBT = ("*/fixtures_wbtest.mbt", "tests/node/data_*_wbtest.mbt", "ops/schemas.mbt")
+DATA_NAMES = ("synset.txt", "vocab.txt")
+EMBEDDING_MBT = (
+    "*/fixtures_wbtest.mbt",
+    "tests/node/data_*_wbtest.mbt",
+    "ops/schemas.mbt",
+    "text/unicode_tables.mbt",
+)
 MNIST_COPIES = ("proto/fixtures_wbtest.mbt", "tensor/fixtures_wbtest.mbt")
 
 

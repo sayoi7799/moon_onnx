@@ -4,6 +4,8 @@
 //   const rt = await createRuntime(await (await fetch("demo.wasm")).arrayBuffer());
 //   const model = rt.load(new Uint8Array(onnxBytes));   // throws on unsupported models
 //   const scores = rt.run(model, float32Data, [1, 3, 224, 224]);
+//   const vocab = rt.loadVocab(new Uint8Array(vocabTxtBytes));
+//   const { embedding, tokens } = rt.embed(textModel, vocab, "a sentence");
 
 export async function createRuntime(wasmBytes) {
   let source = null; // Uint8Array being loaded
@@ -51,6 +53,27 @@ export async function createRuntime(wasmBytes) {
         dims: dims ? dims.split(",") : [],
         operators: ops ? ops.split(" ") : [],
       };
+    },
+    /** Loads a WordPiece vocab.txt (bytes); returns its handle. */
+    loadVocab(bytes) {
+      source = bytes;
+      const handle = ex.load_vocab(bytes.length);
+      source = null;
+      if (handle < 0) throw new Error(takeMessage());
+      return handle;
+    },
+    /**
+     * Sentence embedding computed in MoonBit (tokenizer, model, mean pooling,
+     * L2 normalization); returns {embedding: Float32Array, tokens: string[]}.
+     */
+    embed(model, vocab, text) {
+      source = new TextEncoder().encode(text);
+      output = [];
+      const n = ex.embed_text(model.handle, vocab, source.length);
+      source = null;
+      const msg = takeMessage();
+      if (n < 0) throw new Error(msg);
+      return { embedding: Float32Array.from(output), tokens: msg ? msg.split(" ") : [] };
     },
     /** Runs the model on float32 data of the given 4-D shape; returns a Float32Array. */
     run(model, data, shape) {

@@ -9,6 +9,12 @@ Each file is checked against the sha256 recorded in the LFS pointer.
 The .tar.gz archives contain the Model Zoo's sample inputs/outputs
 (test_data_set_*), which the tests use as inputs.
 
+Text model (Hugging Face, sentence-transformers/all-MiniLM-L6-v2 at commit
+1110a24, Apache-2.0): the ONNX export onnx/model.onnx (90 MB) as
+all-MiniLM-L6-v2.onnx, and its tokenizer.json (used only by
+scripts/gen_tokenizer_fixtures.py). Its vocab.txt is committed as
+testdata/text/vocab.txt.
+
 Files go to .cache/models/. Run: .cache/venv/Scripts/python scripts/fetch_models.py
 """
 
@@ -32,6 +38,13 @@ MODELS = {
                        "5f83b422708a708b592a5fd56d84710038511789df3ae510b84123930c37762d"),
     "resnet18-v1-7": ("resnet/model/", "4e8f8653e7a2222b3904cc3fe8e304cd8b339ce1d05fd24688162f86fb6df52c",
                       "2163225f89c858f120b5376758b752e57139601e967f6c6f614a3d77e9d66505"),
+}
+
+
+HF_MINILM = "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/"
+TEXT_FILES = {
+    "all-MiniLM-L6-v2.onnx": ("onnx/model.onnx", "6fd5d72fe4589f189f8ebc006442dbb529bb7ce38f8082112682524616046452"),
+    "all-MiniLM-L6-v2-tokenizer.json": ("tokenizer.json", "be50c3628f2bf5bb5e3a7f17b1f74611b2561a3a27eeab05e5aa30f411572037"),
 }
 
 
@@ -65,6 +78,9 @@ def main():
                     m.name = "/".join(m.name.split("/")[-2:])  # test_data_set_N/x.pb
                 t.extractall(dest, members=members, filter="data")
         print(name, "ok:", sorted(os.listdir(dest)))
+    for name, (path, sha) in TEXT_FILES.items():
+        fetch(HF_MINILM + path, os.path.join(out, name), sha)
+        print(name, "ok")
 
 
 if __name__ == "__main__":

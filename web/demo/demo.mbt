@@ -71,3 +71,71 @@ pub fn run_model(
     }
   }
 }
+
+///|
+let vocabs : Array[@text.WordPiece] = []
+
+///|
+/// Reads `len` UTF-8 bytes from the host as a string.
+fn host_string(len : Int32) -> String {
+  @utf8.decode(Bytes::makei(len, fn(i) { host_byte(i).to_byte() })[:]) catch {
+    _ => ""
+  }
+}
+
+///|
+/// Loads a WordPiece vocab.txt of `len` UTF-8 bytes; returns its handle
+/// (>= 0) or -1 after emitting the error message.
+#export_name("load_vocab")
+pub fn load_vocab(len : Int32) -> Int32 {
+  try {
+    vocabs.push(@text.WordPiece::from_vocab(host_string(len)))
+    vocabs.length() - 1
+  } catch {
+    e => {
+      emit(Show::to_string(e))
+      -1
+    }
+  }
+}
+
+///|
+/// Sentence embedding of a text of `len` UTF-8 bytes, computed entirely
+/// here: WordPiece tokenization, the encoder model (inputs input_ids,
+/// attention_mask and optionally token_type_ids), mean pooling and L2
+/// normalization. Emits the tokens separated by spaces, pushes the
+/// embedding with host_output and returns its length, or -1 after emitting
+/// the error message.
+#export_name("embed_text")
+pub fn embed_text(model : Int32, vocab : Int32, len : Int32) -> Int32 {
+  try {
+    let session = sessions[model]
+    let enc = vocabs[vocab].encode(host_string(len))
+    let n = enc.ids.length()
+    let feeds = []
+    for spec in session.inputs() {
+      let values : Array[Int64] = match spec.name() {
+        "input_ids" => enc.ids.map(fn(i) { i.to_int64() })
+        "attention_mask" => Array::make(n, 1L)
+        "token_type_ids" => Array::make(n, 0L)
+        other => fail("unexpected model input '\{other}'")
+      }
+      feeds.push((spec.name(), @tensor.Tensor::i64([1, n], values)))
+    }
+    let hidden = session.run(feeds)[0].1
+    let dim = hidden.shape()[2]
+    let emb = @text.l2_normalize(
+      @text.mean_pool(hidden.to_f32_array(), 0, n, dim, Array::make(n, 1)),
+    )
+    emit(enc.tokens.join(" "))
+    for i in 0..<dim {
+      host_output(i, emb[i].to_double())
+    }
+    dim
+  } catch {
+    e => {
+      emit(Show::to_string(e))
+      -1
+    }
+  }
+}

@@ -6,12 +6,12 @@
 let node_suites : Array[Array[NodeCase]] = [
   node_abs, node_add, node_arg_max, node_average_pool, node_batch_normalization,
   node_cast, node_clip, node_concat, node_constant, node_constant_of_shape, node_conv,
-  node_div, node_dropout, node_exp, node_expand, node_flatten, node_gather, node_gemm,
-  node_global_average_pool, node_identity, node_leaky_relu, node_log, node_log_softmax,
-  node_mat_mul, node_max, node_max_pool, node_min, node_mul, node_neg, node_pad,
-  node_pow, node_reduce_max, node_reduce_mean, node_reduce_sum, node_relu, node_reshape,
-  node_shape, node_sigmoid, node_slice, node_softmax, node_sqrt, node_squeeze, node_sub,
-  node_tanh, node_transpose, node_unsqueeze,
+  node_div, node_dropout, node_equal, node_erf, node_exp, node_expand, node_flatten,
+  node_gather, node_gemm, node_global_average_pool, node_identity, node_leaky_relu,
+  node_log, node_log_softmax, node_mat_mul, node_max, node_max_pool, node_min, node_mul,
+  node_neg, node_pad, node_pow, node_reduce_max, node_reduce_mean, node_reduce_sum,
+  node_relu, node_reshape, node_shape, node_sigmoid, node_slice, node_softmax, node_sqrt,
+  node_squeeze, node_sub, node_tanh, node_transpose, node_unsqueeze, node_where,
 ]
 
 ///|

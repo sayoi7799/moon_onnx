@@ -9,12 +9,20 @@ standard `.onnx` files and has no external dependencies, and the same code
 runs on the **js**, **wasm-gc** and **native** backends.
 
 - Includes its own protobuf decoder, tensors with NumPy broadcasting,
-  graph execution, and 46 operators.
+  graph execution, and 49 operators.
 - Runs real image-classification models: MNIST, SqueezeNet 1.1,
   MobileNetV2 and ResNet-18. On all three backends the outputs agree with
   onnxruntime within tolerance and the top-5 classes are identical.
+- Runs a real text model too: the sentence-embedding model
+  **all-MiniLM-L6-v2**, with its own BERT WordPiece tokenizer (package
+  `text`) that matches Hugging Face tokenizers token for token. The
+  embeddings agree with onnxruntime and cosine-similarity rankings are
+  identical on all three backends.
+- **[Browser demo](https://sayoi7799.github.io/moon_onnx/)**: digit
+  recognition, image classification and **semantic search**. Pure MoonBit
+  runs a text model locally in the browser; the data never leaves the device.
 - Operator coverage is measured with the official ONNX backend tests
-  (onnx v1.22.0). All **317** in-scope node tests pass, and all **118**
+  (onnx v1.22.0). All **323** in-scope node tests pass, and all **125**
   out-of-scope tests (unsupported dtypes, training mode, and so on) are
   correctly rejected at load time. All **69** official pytorch-converted
   tests pass as well.
@@ -80,7 +88,7 @@ on mooncakes.io.
 |---|---|---|
 | [HuLunTunTao/moon-ort](https://github.com/HuLunTunTao/moon-ort) | Bindings to the official ONNX Runtime C library; native only | moon_onnx is pure MoonBit with no external runtime library, and runs on js, wasm-gc and native |
 | [OJII3/onnxruntime_web](https://github.com/OJII3/onnxruntime_web) | Bindings to onnxruntime-web; browser only | Same as above; no JavaScript or WASM runtime to ship alongside |
-| [QUHONGYE-gif/modelhub](https://github.com/QUHONGYE-gif/modelhub) | Contains a pure-MoonBit ONNX executor with 11 operators (Gemm, MatMul, Add, Relu, ...) for small fully-connected models | 46 operators including convolution, pooling, normalization and shape operators. Runs CNNs such as ResNet-18. Handles operator versions from opset 1 to 25, and is measured against the official backend tests |
+| [QUHONGYE-gif/modelhub](https://github.com/QUHONGYE-gif/modelhub) | Contains a pure-MoonBit ONNX executor with 11 operators (Gemm, MatMul, Add, Relu, ...) for small fully-connected models | 49 operators including convolution, pooling, normalization and shape operators. Runs CNNs such as ResNet-18. Handles operator versions from opset 1 to 25, and is measured against the official backend tests |
 | soehi/moonlm, majikxu/laya, ... | Inference hand-written for one specific model architecture | Reads any ONNX file whose operators are in the supported set |
 | [matrixlt/onnx](https://github.com/matrixlt/moon-onnx) | Also a pure-MoonBit ONNX engine (native, wasm, wasm-gc, js) with V128 SIMD kernels, graph fusions and an AOT compiler that turns a model into MoonBit source. Its GitHub HEAD (7e8c535) covers far more operators (LLM attention, quantization, Resize, LayerNorm, ...) than the 0.2.0 published on mooncakes.io | Measured side by side below |
 
@@ -162,8 +170,8 @@ comparison harness, which uses the published 0.1.1.
 
 Next steps for moon_onnx, from the operators matrixlt runs correctly and we
 reject:
-- common vision and transformer operators: LayerNormalization, Gelu/Erf,
-  Split, Where and the comparison/logical operators, Resize, ConvTranspose,
+- common vision and transformer operators: LayerNormalization, Gelu,
+  Split, the remaining comparison/logical operators, Resize, ConvTranspose,
   HardSigmoid/HardSwish, PRelu/Elu/Softplus, Instance/GroupNormalization,
   ReduceMin/ReduceL2/ReduceProd, ArgMin, TopK, Tile, Range, CumSum,
   GatherElements/GatherND/ScatterND, DepthToSpace, GlobalMaxPool,
@@ -182,13 +190,28 @@ let input = @tensor.Tensor::f32([1, 3, 224, 224], pixels) // or @tensor.from_pro
 let outputs = session.run([("data", input)])              // [(name, Tensor)] in graph order
 ```
 
+Sentence embeddings with the `text` package (tokenizer, mean pooling and
+normalization in MoonBit; see `cmd/onnx_run` for a complete program):
+
+```moonbit
+let wp = @text.WordPiece::from_vocab(vocab_txt)           // BERT uncased vocab.txt
+let enc = wp.encode("MoonBit runs ONNX models.")          // [CLS] ... [SEP], at most 256 ids
+let n = enc.ids.length()
+let ids = @tensor.Tensor::i64([1, n], enc.ids.map(fn(i) { i.to_int64() }))
+let mask = @tensor.Tensor::i64([1, n], Array::make(n, 1L))
+let types = @tensor.Tensor::i64([1, n], Array::make(n, 0L))
+let hidden = session.run([("input_ids", ids), ("attention_mask", mask), ("token_type_ids", types)])[0].1
+let emb = @text.l2_normalize(@text.mean_pool(hidden.to_f32_array(), 0, n, 384, Array::make(n, 1)))
+let score = @text.cosine_similarity(emb, other_emb)
+```
+
 Errors are `@graph.OnnxError`: `DecodeFailed` (malformed protobuf, with the
 byte offset), `Unsupported` / `InvalidModel` (at load time, naming the node),
 `InvalidInput` (wrong name, dtype, rank or dimension) and `RuntimeFailure`
 (naming the node), for example:
 
 ```
-unsupported: node #0 'erf_node' (Erf): operator 'Erf' is not supported
+unsupported: node #0 'det_node' (Det): operator 'Det' is not supported
 unsupported: node #0 'bn' (BatchNormalization-15): BatchNormalization with training_mode=1 is not supported
 invalid input: input 'Input3' dimension 2 must be 28, got 27 (shape [1,1,27,28])
 decode error: protobuf decode error at byte 3 (model.graph): length-delimited field of 9 bytes exceeds remaining 2 bytes
@@ -197,14 +220,23 @@ decode error: protobuf decode error at byte 3 (model.graph): length-delimited fi
 ### Browser demo
 
 **https://sayoi7799.github.io/moon_onnx/**: handwritten-digit recognition
-(MNIST) and image classification (SqueezeNet 1.1, ImageNet labels). The
-runtime is compiled to wasm-gc (a 190 KB module) and everything is computed in
-the page; nothing is uploaded, and onnxruntime-web is not used. It needs a
-browser with WebAssembly GC (Chrome 119+, Firefox 120+, Safari 18.2+).
-SqueezeNet takes about 230 ms per image there.
+(MNIST) and image classification (SqueezeNet 1.1, ImageNet labels) on the
+first tab, **semantic search** on the second. The runtime is compiled to
+wasm-gc and everything is computed in the page; nothing is uploaded, and
+onnxruntime-web is not used. It needs a browser with WebAssembly GC
+(Chrome 119+, Firefox 120+, Safari 18.2+). SqueezeNet takes about 130 ms per
+image there.
 
-`web/demo` exposes three functions (`load_model`, `describe`, `run_model`)
-with number-only signatures. Bytes and floats are pulled from JavaScript
+**Semantic search: pure MoonBit runs a text model locally in the browser;
+the data never leaves the device.** When the tab is first opened, the page
+downloads all-MiniLM-L6-v2 (90 MB) and embeds the 40 built-in sentences
+(`web/sentences.txt`). Type any English sentence and it shows the five
+closest, with their cosine similarity, the WordPiece tokens and the time
+(about 60 ms per query in Chrome). Tokenization, the model, mean pooling and
+normalization all run in MoonBit; JavaScript only takes the dot products.
+
+`web/demo` exposes five functions (`load_model`, `describe`, `run_model`,
+`load_vocab`, `embed_text`) with number-only signatures. Bytes and floats are pulled from JavaScript
 through imported callbacks, so no GC objects cross the boundary.
 `web/moon_onnx.js` wraps them:
 
@@ -213,12 +245,14 @@ import { createRuntime, topK } from "./moon_onnx.js";
 const rt = await createRuntime(await (await fetch("demo.wasm")).arrayBuffer());
 const model = rt.load(new Uint8Array(await (await fetch("mnist-12.onnx")).arrayBuffer()));
 const scores = rt.run(model, pixels /* Float32Array */, [1, 1, 28, 28]);
+const vocab = rt.loadVocab(vocabTxtBytes);                 // Uint8Array
+const { embedding, tokens } = rt.embed(textModel, vocab, "Someone is making music.");
 ```
 
 Build and serve locally (`scripts/fetch_models.py` first):
 `bash scripts/build_web.sh && python -m http.server -d _site 8000`.
 `node web/smoke_test.mjs` checks the wasm-gc build against onnxruntime's
-MNIST output. The Pages workflow runs it before every deploy.
+MNIST output and, for semantic search, all 41 embeddings and the ranking. The Pages workflow runs it before every deploy.
 
 ### Command-line example
 
@@ -241,11 +275,23 @@ load     137 ms
 infer    389.8 ms average over 5 runs, best 372 ms
 ```
 
+Text mode for sentence-embedding models:
+
+```bash
+moon run cmd/onnx_run --target native --release -- .cache/models/all-MiniLM-L6-v2.onnx "MoonBit runs ONNX models in the browser." --vocab testdata/text/vocab.txt
+```
+
+```
+tokens   [CLS] moon ##bit runs on ##nx models in the browser . [SEP]
+embedding [384] -0.028211134 -0.10295806 0.01648106 -0.07301441 -0.053374883 ...
+```
+
 `INPUT` can be a binary PPM or BMP image, which is resized and normalized
 according to the model's input shape, or a serialized `TensorProto` (`.pb`),
 which is fed to the model unchanged. Options: `--labels FILE` (one class
 name per line), `--repeat N`, `--top K`, `--invert` (for MNIST-style models
-when the image has a dark digit on light paper). To convert other image
+when the image has a dark digit on light paper), `--vocab FILE` (text mode:
+INPUT is a sentence). To convert other image
 formats:
 `python -c "from PIL import Image; Image.open('a.jpg').convert('RGB').save('a.ppm')"`.
 
@@ -260,7 +306,8 @@ ones listed here use legacy semantics and are rejected at load time.
 | Convolution / pooling | Conv (1): groups, depthwise, dilations, `auto_pad`, 1-D/2-D/3-D · MaxPool (1): ceil_mode, dilations, Indices output · AveragePool (1): count_include_pad, ceil_mode · GlobalAveragePool (1) | float32 (MaxPool also uint8) |
 | Normalization / activation | BatchNormalization (6, inference only) · Relu (6) · LeakyRelu (6) · Clip (6) · Sigmoid (6) · Tanh (6) · Softmax (1) · LogSoftmax (1) · Dropout (7, inference; training mode only with ratio 0) | float32/float64; Relu, Clip and Neg also accept integers |
 | Linear algebra | Gemm (6) · MatMul (1) | float32 |
-| Element-wise | Add, Sub, Mul, Div (6, NumPy broadcasting, including opset-6 `broadcast`/`axis`) · Pow (7) · Sqrt, Exp, Log, Neg, Abs (6) · Min, Max (6) | float32, float64, int32, int64, uint8 |
+| Element-wise | Add, Sub, Mul, Div (6, NumPy broadcasting, including opset-6 `broadcast`/`axis`) · Pow (7) · Sqrt, Exp, Log, Neg, Abs (6) · Erf (9, float32/float64) · Min, Max (6) | float32, float64, int32, int64, uint8 |
+| Comparison / selection | Equal (7; floats and uint8 from 11, NaN ≠ NaN) · Where (9) | all 6 MVP types (Equal-7: bool, int32, int64); output of Equal is bool |
 | Shape | Reshape (5) · Flatten (1) · Transpose (1) · Concat (4) · Squeeze, Unsqueeze (1) · Slice (1) · Gather (1) · Shape (1) · Cast (6) · Pad (2: constant/reflect/edge/wrap) · Identity (1) · Constant (1) · ConstantOfShape (9) · Expand (8) | all 6 MVP types |
 | Reduction | ReduceMean, ReduceSum, ReduceMax (1, axes as attribute or input) · ArgMax (1) | numeric (ReduceMax also bool) |
 
@@ -298,6 +345,8 @@ Results are identical on js, wasm-gc and native.
 | Conv | 6 | 6 | 6 | 0 |
 | Div | 10 | 5 | 5 | 5 |
 | Dropout | 12 | 8 | 8 | 4 |
+| Equal | 10 | 3 | 3 | 7 |
+| Erf | 1 | 1 | 1 | 0 |
 | Exp | 2 | 2 | 2 | 0 |
 | Expand | 2 | 2 | 2 | 0 |
 | Flatten | 9 | 9 | 9 | 0 |
@@ -331,7 +380,8 @@ Results are identical on js, wasm-gc and native.
 | Tanh | 2 | 2 | 2 | 0 |
 | Transpose | 7 | 7 | 7 | 0 |
 | Unsqueeze | 7 | 7 | 7 | 0 |
-| **total** | **435** | **317** | **317** | **118** |
+| Where | 2 | 2 | 2 | 0 |
+| **total** | **448** | **323** | **323** | **125** |
 
 </details>
 
@@ -373,6 +423,7 @@ BatchNorm.
 | SqueezeNet 1.1 | squeezenet1.1-7.onnx | 7 | MXNet | Apache-2.0 |
 | MobileNetV2 | mobilenetv2-12.onnx | 12 | PyTorch 1.8 | Apache-2.0 |
 | ResNet-18 v1 | resnet18-v1-7.onnx | 8 | MXNet | Apache-2.0 |
+| all-MiniLM-L6-v2 (sentence embeddings) | onnx/model.onnx from Hugging Face `sentence-transformers/all-MiniLM-L6-v2` | 14 | PyTorch 2.5 | Apache-2.0 (base model MIT) |
 
 Agreement with onnxruntime 1.31.1 (CPU, 1 thread, graph optimizations
 disabled), with 5 inputs per model. The tolerance is
@@ -389,6 +440,22 @@ native:
 
 For comparison, onnxruntime's own optimized and unoptimized outputs for these
 inputs differ by up to 1.5e-3 (MNIST) and 1.3e-5 (ImageNet models).
+
+**all-MiniLM-L6-v2**: 40 corpus sentences (`web/sentences.txt`) and 10 queries,
+same tolerance, on js, wasm-gc and native:
+
+| Check | Result |
+|---|---|
+| token ids from the `text` tokenizer vs Hugging Face tokenizers | 50/50 identical |
+| `last_hidden_state` (4 sentences) | max abs error 2.8e-6 |
+| sentence embeddings (mean pooling + L2 normalization) | max abs error 1.9e-7 |
+| padded batch of 6 sentences vs one at a time | same embeddings |
+| corpus ranked by cosine similarity, for every query | 10/10 orders identical (all 40 positions) |
+
+The tokenizer alone is compared with Hugging Face tokenizers 0.23.3 on 439
+inputs (sentences in many scripts, accents, CJK, Hangul, emoji, control and
+zero-width characters, long words, truncation, 400 random strings): every
+normalized string, word split, token and id is identical.
 
 **Why this tolerance:** a float32 accumulation over about 20 layers picks up
 about 1e-5 relative error from summation order alone (onnxruntime's MLAS
@@ -417,10 +484,15 @@ since the timer resolution is 1 ms):
 | resnet18-v1-7 | native | 1,073 ms | **394 ms** | 397 / 96 ms | 23.3 ms |
 | | wasm-gc | 904 ms | **536 ms** | 1,080 / 835 ms | |
 | | js (Node 24) | 2,857 ms | **1,217 ms** | 1,981 ms / timeout | |
+| all-MiniLM-L6-v2 ³ | native | — | **42 ms** | not measured | 2.4 ms |
+| | wasm-gc | — | **49 ms** | | |
+| | js (Node 24) | — | **118 ms** | | |
 
 ¹ From the comparison round (`bench/compare_matrixlt`, `bench/results/summary.md`),
 same machine, not rerun. The Simd backend times out on js (over 120 s for 6 runs).
 ² CPU, 1 thread, all graph optimizations (`python scripts/bench_ort.py`).
+³ One 12-token sentence including tokenization and pooling (`onnx_run --vocab`,
+average of 20 runs). 0.1.1 could not load it (Erf, Equal and Where were missing).
 
 All backends predict the same class for the example image (285, chelsea).
 
@@ -457,16 +529,17 @@ its hand-written SIMD kernels with FMA, packed weights and register tiling.
 | `graph` | Model loading, topological sort, Constant folding, Conv + BatchNormalization folding, liveness-based release, execution |
 | `runtime` | Public `Session` API |
 | `vision` | Image decoding (PPM/BMP), resize/crop, ImageNet normalization, top-k (used by the examples) |
+| `text` | BERT WordPiece tokenizer (normalization, pre-tokenization, WordPiece, [CLS]/[SEP]) with character tables generated from Hugging Face tokenizers; mean pooling, L2 normalization, cosine similarity |
 | `fileio` | File reading for tests and the CLI (native/wasm-gc: moonbitlang/x/fs; js: Node fs) |
 | `cmd/onnx_run` | Command-line classifier |
 | `web/demo` | wasm-gc build with a number-only JS interface (browser demo) |
-| `tests/node`, `tests/models`, `tests/edge` | Official backend tests, whole-model tests, edge cases |
+| `tests/node`, `tests/models`, `tests/edge`, `tests/text` | Official backend tests, whole-model tests (image and text), edge cases, tokenizer vs Hugging Face tokenizers |
 
 ## Tests
 
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on Linux,
 macOS and Windows, for each of the js, wasm-gc and native backends:
-`moon check --deny-warn`, `moon build` and `moon test`, with all four models
+`moon check --deny-warn`, `moon build` and `moon test`, with all five models
 downloaded (a skipped model test fails the job). A lint job checks
 `moon fmt --check`, that `moon info` leaves the committed `.mbti` files
 unchanged, and the third-party notices. A third job regenerates all test data
@@ -481,12 +554,14 @@ unchanged, and the third-party notices. A third job regenerates all test data
    broadcasting compared with NumPy.
 2. **operators**: all official backend node tests and pytorch-converted
    tests, as above.
-3. **models**: the four models against onnxruntime. mnist-12 is committed;
+3. **models**: the four image models and all-MiniLM-L6-v2 against onnxruntime. mnist-12 is committed;
    the others are skipped with a message until `scripts/fetch_models.py`
    has downloaded them. CI downloads them and fails if any test is skipped.
 4. **cross-backend**: each backend is checked against the same
    onnxruntime/ONNX reference values.
-5. **edge cases**: truncated and corrupted model files (every prefix up to
+5. **tokenizer**: the `text` package against Hugging Face tokenizers on 439
+   inputs, stage by stage.
+6. **edge cases**: truncated and corrupted model files (every prefix up to
    2 KB), unsupported operators, domains, attributes, dtypes and opsets,
    cycles and undefined values, input dtype/rank/dimension/symbolic-dimension
    mismatches, runtime errors that name the node, and empty tensors.
@@ -500,7 +575,7 @@ this work on wasm-gc as well, through moonrun.
 All expected values come from the official ONNX test data and from
 onnxruntime; none are written by hand. Versions are pinned in
 `scripts/requirements.txt` (onnx 1.22.0, onnxruntime 1.31.1, numpy 2.3.5,
-Python 3.12).
+tokenizers 0.23.3, Python 3.12).
 
 Everything at once, followed by a comparison with the committed files:
 
@@ -520,13 +595,16 @@ Step by step:
 py -3.12 -m venv .cache/venv
 .cache/venv/Scripts/python -m pip install -r scripts/requirements.txt
 .cache/venv/Scripts/python scripts/fetch_test_data.py    # onnx v1.22.0 backend tests (git SHA-1 verified)
-.cache/venv/Scripts/python scripts/fetch_models.py       # Model Zoo models + sample data (sha256 verified)
+.cache/venv/Scripts/python scripts/fetch_models.py       # Model Zoo models + sample data, all-MiniLM-L6-v2 (sha256 verified)
 .cache/venv/Scripts/python scripts/gen_proto_fixtures.py # proto/fixtures_wbtest.mbt
 .cache/venv/Scripts/python scripts/gen_tensor_fixtures.py
 .cache/venv/Scripts/python scripts/gen_op_schemas.py     # ops/schemas.mbt from onnx.defs
 .cache/venv/Scripts/python scripts/gen_node_tests.py     # tests/node/data_*_wbtest.mbt
 .cache/venv/Scripts/python scripts/gen_model_tests.py    # testdata/expected, tests/models/manifest_wbtest.mbt
+.cache/venv/Scripts/python scripts/gen_text_model_tests.py # testdata/expected/all-MiniLM-L6-v2, tests/models/text_manifest_wbtest.mbt
 .cache/venv/Scripts/python scripts/gen_edge_fixtures.py
+.cache/venv/Scripts/python scripts/gen_text_tables.py     # text/unicode_tables.mbt from tokenizers
+.cache/venv/Scripts/python scripts/gen_tokenizer_fixtures.py # tests/text/fixtures_wbtest.mbt
 .cache/venv/Scripts/python scripts/gen_samples.py        # web/samples/*.jpg, examples/*
 moon fmt                                                 # generated .mbt files are committed formatted
 bash scripts/bench.sh 5 && .cache/venv/Scripts/python scripts/bench_ort.py
@@ -562,6 +640,9 @@ Summary:
 | `mobilenetv2-12.onnx`, `resnet18-v1-7.onnx` (ONNX Model Zoo) | not distributed (downloaded for tests) | Apache-2.0 |
 | `web/synset.txt` (ONNX Model Zoo) | repo, website | Apache-2.0 |
 | scikit-image sample photos (resized) | repo `web/samples/`, `testdata/images/`, `examples/`; website | public domain / CC0 (scikit-image `LICENSE.txt` also included) |
+| BERT uncased `vocab.txt` (all-MiniLM-L6-v2 / bert-base-uncased) | repo `testdata/text/`; tokens in `tests/text/fixtures_wbtest.mbt`; website | Apache-2.0 |
+| tokenizer character tables `text/unicode_tables.mbt` (generated from Hugging Face tokenizers, Unicode data) | repo, package | Unicode License v3: `LICENSES/Unicode-License-v3.txt` |
+| `all-MiniLM-L6-v2.onnx` (sentence-transformers) | website only | Apache-2.0; base model MIT, Copyright (c) Microsoft Corporation: `LICENSES/MIT-Microsoft-unilm.txt` |
 
 The copies carry their notices: `testdata/models/NOTICE.md`, the header
 comment of each generated fixture file, `THIRD_PARTY_NOTICES.md` and

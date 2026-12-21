@@ -69,6 +69,29 @@
   details code { font-size: 12px; }
   footer { margin-top: 28px; font-size: 12px; color: var(--muted); }
   a { color: var(--accent); }
+  .tabs { display: flex; gap: 4px; margin: 0 0 16px; border-bottom: 1px solid var(--line); }
+  .tabs button {
+    border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none;
+    padding: 8px 14px; font-size: 14px; color: var(--muted);
+  }
+  .tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+  .search-row { display: flex; gap: 8px; margin-top: 12px; }
+  .search-row input {
+    flex: 1; min-width: 0; font: inherit; font-size: 14px; padding: 7px 10px; border-radius: 7px;
+    border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+  }
+  .search-row input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+  .chips button { font-size: 12px; padding: 3px 9px; border-radius: 999px; }
+  progress { width: 100%; height: 6px; accent-color: var(--accent); margin-top: 8px; }
+  .hits { margin-top: 16px; }
+  .hit { display: grid; grid-template-columns: 2.2em 1fr 3.6em; gap: 2px 8px; margin-bottom: 10px; font-size: 14px; }
+  .hit .no { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .hit .score { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+  .hit .track { grid-column: 2 / -1; height: 5px; background: var(--accent-soft); border-radius: 3px; }
+  .hit .fill { height: 100%; background: var(--bar); border-radius: 3px; }
+  .hit.top .text { font-weight: 600; }
+  ol.corpus { margin: 8px 0 0; padding-left: 2.2em; font-size: 13px; color: var(--ink); }
 </style>
 </head>
 <body>
@@ -79,6 +102,12 @@
   </header>
   <div class="status" id="status" role="status">正在加载运行时…</div>
 
+  <div class="tabs" role="tablist" aria-label="演示">
+    <button role="tab" id="tab-vision" aria-controls="panel-vision" aria-selected="true">图像识别</button>
+    <button role="tab" id="tab-search" aria-controls="panel-search" aria-selected="false" tabindex="-1">语义搜索</button>
+  </div>
+
+  <div id="panel-vision" role="tabpanel" aria-labelledby="tab-vision">
   <div class="grid">
     <section aria-labelledby="h-digit">
       <h2 id="h-digit">手写数字识别</h2>
@@ -118,6 +147,30 @@
     </section>
   </div>
 
+  </div>
+
+  <div id="panel-search" role="tabpanel" aria-labelledby="tab-search" hidden>
+    <section aria-labelledby="h-search">
+      <h2 id="h-search">语义搜索</h2>
+      <p class="sub">纯 MoonBit 在浏览器里本地运行文本模型，数据不出设备。模型是句子向量模型 all-MiniLM-L6-v2（英文，90 MB）：输入一句英文，从内置的 40 条句子里找出意思最接近的几条。分词（WordPiece）、模型推理、求句向量都在本机由 MoonBit 完成，你输入的句子不会发给任何服务器。</p>
+      <div class="meta" id="search-status">打开这个标签页时才开始下载模型。</div>
+      <progress id="search-progress" max="1" value="0" hidden></progress>
+      <form class="search-row" id="search-form">
+        <input type="search" id="query" placeholder="例如：Someone is making music." aria-label="要搜索的句子" disabled>
+        <button id="search-go" disabled>搜索</button>
+      </form>
+      <div class="chips" id="examples"></div>
+      <div class="hits" id="search-results" aria-live="polite"></div>
+      <div class="meta" id="search-meta"></div>
+      <div class="times" id="search-times"></div>
+      <div class="times" id="search-tokens"></div>
+      <details>
+        <summary>内置的 40 条句子</summary>
+        <ol class="corpus" id="corpus"></ol>
+      </details>
+    </section>
+  </div>
+
   <details>
     <summary>模型信息</summary>
     <p id="model-info"></p>
@@ -127,7 +180,8 @@
     <a href="https://github.com/sayoi7799/moon_onnx">源代码</a> ·
     模型来自 <a href="https://github.com/onnx/models">ONNX Model Zoo</a>（MIT / Apache-2.0） ·
     类别名称来自 ONNX Model Zoo 的 synset.txt（Apache-2.0） ·
-    示例图片来自 scikit-image（公有领域 / CC0）<br>
+    示例图片来自 scikit-image（公有领域 / CC0） ·
+    句子向量模型 all-MiniLM-L6-v2 来自 <a href="https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2">sentence-transformers</a>（Apache-2.0；底座模型 MiniLM：MIT，Copyright (c) Microsoft Corporation，<a href="LICENSES/MIT-Microsoft-unilm.txt">全文</a>），词表来自 BERT（Apache-2.0）<br>
     <a href="third-party-notices.html">第三方模型与数据的许可证</a>（<a href="THIRD_PARTY_NOTICES.md">Markdown 原文</a>）（mnist-12.onnx：MIT，Copyright (c) Microsoft Corporation；许可证全文见 <a href="LICENSES/MIT-CNTK.txt">MIT</a>、<a href="LICENSES/Apache-2.0.txt">Apache-2.0</a>）
   </footer>
 </main>
@@ -285,7 +339,7 @@ function recognizeDigit() {
 // ---------------------------------------------------------------- timing
 // Every inference is timed with performance.now() around rt.run(); the
 // panel shows this run, the average of the last 10 and the fastest so far.
-const runTimes = { digit: [], image: [] };
+const runTimes = { digit: [], image: [], search: [] };
 function recordTime(key, ms, digits) {
   const all = runTimes[key];
   all.push(ms);
@@ -385,7 +439,168 @@ $("bench").addEventListener("click", () => {
   setTimeout(step, 0);
 });
 
-init().catch((e) => {
+// ---------------------------------------------------------------- tabs
+function selectTab(name) {
+  for (const t of ["vision", "search"]) {
+    const on = t === name;
+    $(`tab-${t}`).setAttribute("aria-selected", String(on));
+    $(`tab-${t}`).tabIndex = on ? 0 : -1;
+    $(`panel-${t}`).hidden = !on;
+  }
+  if (name === "search") startSearch();
+}
+$("tab-vision").addEventListener("click", () => selectTab("vision"));
+$("tab-search").addEventListener("click", () => selectTab("search"));
+$("tab-vision").addEventListener("keydown", (e) => { if (e.key === "ArrowRight") { selectTab("search"); $("tab-search").focus(); } });
+$("tab-search").addEventListener("keydown", (e) => { if (e.key === "ArrowLeft") { selectTab("vision"); $("tab-vision").focus(); } });
+
+// ---------------------------------------------------------- semantic search
+// Everything below runs locally: the model, vocab and sentences are fetched
+// once from this site; embeddings come from rt.embed (MoonBit tokenizer,
+// model, mean pooling, normalization); similarity is a dot product of the
+// normalized vectors.
+const EXAMPLES = [
+  "Someone is making music.",
+  "What will the weather be like tomorrow?",
+  "Software bugs and debugging",
+  "How do I cook a healthy dinner?",
+  "Natural disasters",
+];
+let textModel, vocab, corpus = [], corpusEmb = [], searchStarted = false;
+
+async function fetchWithProgress(url, onProgress) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
+  const total = Number(r.headers.get("content-length")) || 0;
+  if (!r.body || !total) return new Uint8Array(await r.arrayBuffer());
+  const out = new Uint8Array(total);
+  const reader = r.body.getReader();
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    out.set(value, got);
+    got += value.length;
+    onProgress(got, total);
+  }
+  return out;
+}
+
+const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+async function startSearch() {
+  if (searchStarted) return;
+  searchStarted = true;
+  const st = $("search-status");
+  const bar = $("search-progress");
+  try {
+    await ready;
+    bar.hidden = false;
+    const [modelBytes, vocabText, sentences] = await Promise.all([
+      fetchWithProgress("models/all-MiniLM-L6-v2.onnx", (got, total) => {
+        bar.value = got / total;
+        st.textContent = `正在下载模型 ${(got / 1048576).toFixed(1)} / ${(total / 1048576).toFixed(1)} MB…`;
+      }),
+      fetchBytes("models/vocab.txt"),
+      fetch("sentences.txt").then((r) => r.text()),
+    ]);
+    st.textContent = "正在解析和校验模型…";
+    await pause();
+    const t0 = performance.now();
+    textModel = rt.load(modelBytes);
+    vocab = rt.loadVocab(vocabText);
+    const loadMs = performance.now() - t0;
+    $("model-info").innerHTML +=
+      `<br>all-MiniLM-L6-v2：输入 <code>input_ids, attention_mask, token_type_ids</code>，算子 <code>${textModel.operators.join(" ")}</code>`;
+    corpus = sentences.split("\n").map((l) => l.trim()).filter((l) => l);
+    const list = $("corpus");
+    list.innerHTML = "";
+    for (const c of corpus) {
+      const li = document.createElement("li");
+      li.textContent = c;
+      list.appendChild(li);
+    }
+    // embed the built-in sentences one by one, yielding so the page repaints
+    const t1 = performance.now();
+    corpusEmb = [];
+    for (let i = 0; i < corpus.length; i++) {
+      corpusEmb.push(rt.embed(textModel, vocab, corpus[i]).embedding);
+      bar.value = (i + 1) / corpus.length;
+      st.textContent = `正在本地计算内置句子的向量 ${i + 1} / ${corpus.length}…`;
+      await pause();
+    }
+    const embMs = performance.now() - t1;
+    bar.hidden = true;
+    st.innerHTML = `<b>已就绪</b> · 模型解析 ${loadMs.toFixed(0)} ms · 40 条句子的向量计算 ${embMs.toFixed(0)} ms（平均每句 ${(embMs / corpus.length).toFixed(0)} ms，单线程，wasm-gc）`;
+    $("query").disabled = false;
+    $("search-go").disabled = false;
+    const chips = $("examples");
+    for (const q of EXAMPLES) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = q;
+      b.addEventListener("click", () => { $("query").value = q; search(q); });
+      chips.appendChild(b);
+    }
+    $("query").focus();
+  } catch (e) {
+    bar.hidden = true;
+    showError(st, e);
+  }
+}
+
+function search(q) {
+  q = q.trim();
+  if (!q || !textModel) return;
+  try {
+    const t = performance.now();
+    const { embedding, tokens } = rt.embed(textModel, vocab, q);
+    const ms = performance.now() - t;
+    const scored = corpusEmb.map((e, i) => {
+      let s = 0;
+      for (let d = 0; d < e.length; d++) s += e[d] * embedding[d];
+      return [s, i];
+    });
+    scored.sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+    const box = $("search-results");
+    box.innerHTML = "";
+    scored.slice(0, 5).forEach(([s, i], k) => {
+      const row = document.createElement("div");
+      row.className = "hit" + (k === 0 ? " top" : "");
+      const no = document.createElement("span");
+      no.className = "no";
+      no.textContent = `${k + 1}.`;
+      const text = document.createElement("span");
+      text.className = "text";
+      text.textContent = corpus[i];
+      const score = document.createElement("span");
+      score.className = "score";
+      score.textContent = s.toFixed(3);
+      score.title = "余弦相似度";
+      const track = document.createElement("div");
+      track.className = "track";
+      const fill = document.createElement("div");
+      fill.className = "fill";
+      fill.style.width = Math.max(0.5, Math.max(0, s) * 100) + "%";
+      track.appendChild(fill);
+      row.append(no, text, score, track);
+      box.appendChild(row);
+    });
+    recordTime("search", ms, 0);
+    $("search-meta").textContent = $("search-meta").textContent.replace("本次推理", "本次向量计算（分词 + 模型 + 池化）");
+    $("search-tokens").textContent = `分词结果（${tokens.length} 个 token）：${tokens.join(" ")}`;
+  } catch (e) {
+    showError($("search-results"), e);
+  }
+}
+
+$("search-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  search($("query").value);
+});
+
+const ready = init();
+ready.catch((e) => {
   status.innerHTML = "";
   showError(status, e);
 });

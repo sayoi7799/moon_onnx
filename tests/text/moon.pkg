@@ -1,0 +1,7 @@
+// Tokenizer tests against Hugging Face tokenizers (test-only package).
+
+import {
+  "sayoi7799/moon_onnx/text",
+  "sayoi7799/moon_onnx/fileio",
+  "moonbitlang/core/encoding/utf8",
+} for "wbtest"

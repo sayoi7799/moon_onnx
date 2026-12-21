@@ -10,4 +10,8 @@ for t in native wasm-gc js; do
     line=$(moon run cmd/onnx_run --target $t --release -- "$f" "$img" --repeat "$R" 2>/dev/null | grep -E "^infer|#1 ")
     echo "$t | $m | $(echo "$line" | tr '\n' ' ')"
   done
+  # sentence embedding (12 tokens with [CLS]/[SEP])
+  line=$(moon run cmd/onnx_run --target $t --release -- .cache/models/all-MiniLM-L6-v2.onnx \
+    "MoonBit runs ONNX models in the browser." --vocab testdata/text/vocab.txt --repeat "$R" 2>/dev/null | grep -E "^infer")
+  echo "$t | all-MiniLM-L6-v2 | $line"
 done

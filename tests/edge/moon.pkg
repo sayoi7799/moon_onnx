@@ -5,4 +5,5 @@ import {
   "sayoi7799/moon_onnx/runtime",
   "sayoi7799/moon_onnx/fileio",
   "moonbitlang/core/encoding/base64",
+  "moonbitlang/core/double",
 } for "wbtest"

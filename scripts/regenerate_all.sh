@@ -15,7 +15,10 @@ $PY scripts/gen_proto_fixtures.py
 $PY scripts/gen_tensor_fixtures.py
 $PY scripts/gen_node_tests.py
 $PY scripts/gen_model_tests.py
+$PY scripts/gen_text_model_tests.py
 $PY scripts/gen_edge_fixtures.py
+$PY scripts/gen_text_tables.py
+$PY scripts/gen_tokenizer_fixtures.py
 $PY scripts/gen_samples.py
 # generated .mbt files are committed after `moon fmt`
 moon fmt

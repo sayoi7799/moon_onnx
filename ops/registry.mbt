@@ -178,6 +178,9 @@ let min_supported_since : Map[String, Int32] = {
   "ReduceMax": 1,
   "ArgMax": 1,
   "Dropout": 7,
+  "Erf": 9,
+  "Equal": 7,
+  "Where": 9,
 }
 
 ///|
@@ -291,7 +294,8 @@ pub fn prepare(info : NodeInfo) -> Kernel raise {
     | "Exp"
     | "Log"
     | "Neg"
-    | "Abs" => prepare_unary(info)
+    | "Abs"
+    | "Erf" => prepare_unary(info)
     "Clip" => prepare_clip(info)
     "Softmax" | "LogSoftmax" => prepare_softmax(info)
     "Gemm" => prepare_gemm(info)
@@ -317,6 +321,8 @@ pub fn prepare(info : NodeInfo) -> Kernel raise {
     "Expand" => prepare_expand(info)
     "ReduceMean" | "ReduceSum" | "ReduceMax" => prepare_reduce(info)
     "ArgMax" => prepare_argmax(info)
+    "Equal" => prepare_equal(info)
+    "Where" => prepare_where(info)
     op => raise OpError("operator '\{op}' is not supported")
   }
   if k.output_types.length() < info.num_outputs {

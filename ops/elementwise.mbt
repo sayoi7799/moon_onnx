@@ -88,13 +88,58 @@ fn sigmoid(x : Double) -> Double {
 }
 
 ///|
+/// Error function in Double.
+/// - |x| < 3.5: erf(x) = 2/sqrt(pi) * exp(-x^2) * sum_n (2x^2)^n x / (1*3*...*(2n+1)),
+///   a series of positive terms (no cancellation) that reaches full double
+///   precision within about 60 terms;
+/// - 3.5 <= |x| < 6: 1 - erfc(x) with the asymptotic expansion
+///   erfc(x) ~ exp(-x^2) / (x sqrt(pi)) * (1 - 1/(2x^2) + 3/(2x^2)^2 - ...),
+///   whose truncation error is below 1e-12 there;
+/// - |x| >= 6: +-1 (erfc(6) < 3e-17).
+fn erf(x : Double) -> Double {
+  if x.is_nan() {
+    return x
+  }
+  let ax = x.abs()
+  let r = if ax < 3.5 {
+    let x2 = ax * ax
+    let mut term = ax
+    let mut sum = ax
+    let mut n = 0
+    while term > sum * 1.0e-17 && n < 200 {
+      n += 1
+      term = term * 2.0 * x2 / (2 * n + 1).to_double()
+      sum = sum + term
+    }
+    1.1283791670955126 * @math.exp(-x2) * sum
+  } else if ax < 6.0 {
+    let x2 = ax * ax
+    let inv = 1.0 / (2.0 * x2)
+    let mut term = 1.0
+    let mut series = 1.0
+    for k in 1..<=8 {
+      term = -term * (2 * k - 1).to_double() * inv
+      series = series + term
+    }
+    1.0 - @math.exp(-x2) / (ax * 1.7724538509055159) * series
+  } else {
+    1.0
+  }
+  if x < 0.0 {
+    -r
+  } else {
+    r
+  }
+}
+
+///|
 fn prepare_unary(info : NodeInfo) -> Kernel raise {
   let op = info.op_type
   let allowed = match op {
     "Relu" => if info.since >= 14 { signed_types } else { float_types }
     "Neg" => signed_types
     "Abs" => numeric_types
-    _ => float_types
+    _ => float_types // Erf-13 also lists integers; only floats are supported
   }
   let t = expect_type(info, 0, allowed)
   let alpha = if op == "LeakyRelu" {
@@ -135,6 +180,7 @@ fn prepare_unary(info : NodeInfo) -> Kernel raise {
       ("Exp", _) => map_real(x, @math.exp)
       ("Log", _) => map_real(x, @math.ln)
       ("Sqrt", _) => map_real(x, fn(v) { v.sqrt() })
+      ("Erf", _) => map_real(x, erf)
       ("Neg", F32(a)) => tensor_new(x.shape(), F32(map_f32(a, fn(v) { -v })))
       ("Neg", F64(a)) => tensor_new(x.shape(), F64(map_f64(a, fn(v) { -v })))
       ("Neg", I32(a)) => tensor_new(x.shape(), I32(map_i32(a, fn(v) { -v })))
@@ -776,5 +822,163 @@ fn prepare_cast(info : NodeInfo) -> Kernel raise {
   Kernel::new([to], fn(inputs) raise {
     let x = arg(inputs, 0)
     [tensor_new(x.shape(), cast_data(x.data(), to))]
+  })
+}
+
+///|
+/// Equal: elementwise comparison with NumPy broadcasting, bool output.
+/// Equal-7 accepts bool and integers; Equal-11 adds floats (NaN != NaN).
+fn prepare_equal(info : NodeInfo) -> Kernel raise {
+  let allowed : Array[@tensor.DType] = if info.since >= 11 {
+    all_types
+  } else {
+    [Bool, I32, I64]
+  }
+  let t = expect_type(info, 0, allowed)
+  same_type(info, 1, t)
+  Kernel::new([Bool], fn(inputs) raise {
+    let x = arg(inputs, 0)
+    let y = arg(inputs, 1)
+    let xs = x.shape()
+    let ys = y.shape()
+    let (shape, out) = match (x.data(), y.data()) {
+      (F32(a), F32(b)) =>
+        broadcast_binary(xs, a, ys, b, false, fn(p, q) { p == q })
+      (F64(a), F64(b)) =>
+        broadcast_binary(xs, a, ys, b, false, fn(p, q) { p == q })
+      (I32(a), I32(b)) =>
+        broadcast_binary(xs, a, ys, b, false, fn(p, q) { p == q })
+      (I64(a), I64(b)) =>
+        broadcast_binary(xs, a, ys, b, false, fn(p, q) { p == q })
+      (U8(a), U8(b)) =>
+        broadcast_binary(xs, a, ys, b, false, fn(p, q) { p == q })
+      (Bool(a), Bool(b)) =>
+        broadcast_binary(xs, a, ys, b, false, fn(p, q) { p == q })
+      _ =>
+        raise OpError(
+          "Equal: mismatched input types \{x.dtype()} and \{y.dtype()}",
+        )
+    }
+    [tensor_new(shape, Bool(out))]
+  })
+}
+
+///|
+/// Where: out = cond ? x : y, with NumPy broadcasting of all three inputs.
+fn prepare_where(info : NodeInfo) -> Kernel raise {
+  ignore(expect_type(info, 0, [Bool]))
+  let t = expect_type(info, 1, all_types)
+  same_type(info, 2, t)
+  Kernel::new([t], fn(inputs) raise {
+    let c = arg(inputs, 0)
+    let x = arg(inputs, 1)
+    let y = arg(inputs, 2)
+    guard c.data() is Bool(cv) else {
+      raise OpError("Where: condition must be bool, got \{c.dtype()}")
+    }
+    let shape = @tensor.broadcast_all([c.shape(), x.shape(), y.shape()]) catch {
+      @tensor.TensorError(m) => raise OpError("Where: \{m}")
+    }
+    let n = numel(shape)
+    let sc = @tensor.broadcast_strides(c.shape(), shape)
+    let sx = @tensor.broadcast_strides(x.shape(), shape)
+    let sy = @tensor.broadcast_strides(y.shape(), shape)
+    // source index of every output element, for each input
+    let ic = FixedArray::make(n, 0)
+    let ix = FixedArray::make(n, 0)
+    let iy = FixedArray::make(n, 0)
+    let r = shape.length()
+    let pos = FixedArray::make(r, 0)
+    let mut oc = 0
+    let mut ox = 0
+    let mut oy = 0
+    for o in 0..<n {
+      ic[o] = oc
+      ix[o] = ox
+      iy[o] = oy
+      // advance the multi-index (last dimension fastest)
+      let mut d = r - 1
+      while d >= 0 {
+        pos[d] += 1
+        oc += sc[d]
+        ox += sx[d]
+        oy += sy[d]
+        if pos[d] < shape[d] {
+          break
+        }
+        oc -= sc[d] * shape[d]
+        ox -= sx[d] * shape[d]
+        oy -= sy[d] * shape[d]
+        pos[d] = 0
+        d -= 1
+      }
+    }
+    let data : @tensor.Data = match (x.data(), y.data()) {
+      (F32(a), F32(b)) =>
+        F32(
+          FixedArray::makei(n, fn(o) {
+            if cv[ic[o]] {
+              a[ix[o]]
+            } else {
+              b[iy[o]]
+            }
+          }),
+        )
+      (F64(a), F64(b)) =>
+        F64(
+          FixedArray::makei(n, fn(o) {
+            if cv[ic[o]] {
+              a[ix[o]]
+            } else {
+              b[iy[o]]
+            }
+          }),
+        )
+      (I32(a), I32(b)) =>
+        I32(
+          FixedArray::makei(n, fn(o) {
+            if cv[ic[o]] {
+              a[ix[o]]
+            } else {
+              b[iy[o]]
+            }
+          }),
+        )
+      (I64(a), I64(b)) =>
+        I64(
+          FixedArray::makei(n, fn(o) {
+            if cv[ic[o]] {
+              a[ix[o]]
+            } else {
+              b[iy[o]]
+            }
+          }),
+        )
+      (U8(a), U8(b)) =>
+        U8(
+          FixedArray::makei(n, fn(o) {
+            if cv[ic[o]] {
+              a[ix[o]]
+            } else {
+              b[iy[o]]
+            }
+          }),
+        )
+      (Bool(a), Bool(b)) =>
+        Bool(
+          FixedArray::makei(n, fn(o) {
+            if cv[ic[o]] {
+              a[ix[o]]
+            } else {
+              b[iy[o]]
+            }
+          }),
+        )
+      _ =>
+        raise OpError(
+          "Where: mismatched input types \{x.dtype()} and \{y.dtype()}",
+        )
+    }
+    [tensor_new(shape, data)]
   })
 }

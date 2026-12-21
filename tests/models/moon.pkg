@@ -5,4 +5,6 @@ import {
   "sayoi7799/moon_onnx/runtime",
   "sayoi7799/moon_onnx/vision",
   "sayoi7799/moon_onnx/fileio",
+  "sayoi7799/moon_onnx/text",
+  "moonbitlang/core/encoding/utf8",
 } for "wbtest"

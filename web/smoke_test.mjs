@@ -4,7 +4,11 @@
 // Loads mnist-12 through web/moon_onnx.js, classifies examples/digit3.ppm and
 // compares every score with onnxruntime's output for the same drawn digit
 // (testdata/expected/mnist-12/digit_3.pb), then checks error reporting.
-import { readFileSync } from "node:fs";
+// Then embeds the semantic-search corpus (web/sentences.txt) and a query and
+// compares every embedding and the ranking with onnxruntime
+// (testdata/expected/all-MiniLM-L6-v2/embeddings.pb); this needs
+// .cache/models/all-MiniLM-L6-v2.onnx from scripts/fetch_models.py.
+import { existsSync, readFileSync } from "node:fs";
 import { createRuntime, topK } from "./moon_onnx.js";
 
 const wasm = readFileSync("_build/wasm-gc/release/build/web/demo/demo.wasm");
@@ -51,5 +55,37 @@ try {
 } catch (e) {
   if (!String(e.message).startsWith("decode error")) throw e;
   console.log("error ok:", e.message);
+}
+// semantic search: sentence embeddings computed in MoonBit
+const TEXT_MODEL = ".cache/models/all-MiniLM-L6-v2.onnx";
+if (!existsSync(TEXT_MODEL)) throw new Error(`${TEXT_MODEL} not found: run scripts/fetch_models.py`);
+{
+  const textModel = rt.load(new Uint8Array(readFileSync(TEXT_MODEL)));
+  const vocab = rt.loadVocab(new Uint8Array(readFileSync("testdata/text/vocab.txt")));
+  const corpus = readFileSync("web/sentences.txt", "utf8").split("\n").map((l) => l.trim()).filter((l) => l);
+  // the first query of scripts/gen_text_model_tests.py (row corpus.length)
+  const query = "Someone is making music.";
+  const rows = corpus.length + 10;
+  const expected = floatsFromPb("testdata/expected/all-MiniLM-L6-v2/embeddings.pb", rows * 384);
+  const row = (i) => expected.subarray(i * 384, (i + 1) * 384);
+  const texts = [...corpus, query];
+  const t1 = performance.now();
+  const ours = texts.map((t) => rt.embed(textModel, vocab, t).embedding);
+  const perSentence = (performance.now() - t1) / texts.length;
+  let worstEmb = 0;
+  ours.forEach((e, i) => {
+    const want = row(i);
+    for (let d = 0; d < 384; d++) {
+      const diff = Math.abs(e[d] - want[d]);
+      if (!(diff <= 1e-4 + 1e-3 * Math.abs(want[d]))) throw new Error(`embedding ${i}[${d}]: ${e[d]} vs onnxruntime ${want[d]}`);
+      worstEmb = Math.max(worstEmb, diff);
+    }
+  });
+  const dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0);
+  const rank = (q, docs) => docs.map((d, i) => [dot(q, d), i]).sort((x, y) => y[0] - x[0] || x[1] - y[1]).map((x) => x[1]);
+  const got = rank(ours[corpus.length], ours.slice(0, corpus.length));
+  const want = rank(row(corpus.length), corpus.map((_, i) => row(i)));
+  if (got.join() !== want.join()) throw new Error(`ranking differs: ${got} vs ${want}`);
+  console.log(`semantic search: ${texts.length} embeddings, ${perSentence.toFixed(1)} ms each, max diff ${worstEmb}; top-1 "${corpus[got[0]]}"`);
 }
 console.log("smoke test passed");
