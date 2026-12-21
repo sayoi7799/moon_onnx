@@ -8,6 +8,8 @@
 
 - 自带 protobuf 解码器、支持 NumPy 广播的张量、图执行和 49 个算子。
 - 能运行真实的图像分类模型：MNIST、SqueezeNet 1.1、MobileNetV2、ResNet-18。三个后端上的输出都与 onnxruntime 在误差范围内一致，前 5 个类别完全相同。
+- 也能运行真实的文本模型：句子向量模型 **all-MiniLM-L6-v2**，配有自己实现的 BERT WordPiece 分词器（`text` 包），和 Hugging Face tokenizers 逐个 token 一致。三个后端上的句向量都与 onnxruntime 一致，余弦相似度的排序完全相同。
+- **[浏览器演示](https://sayoi7799.github.io/moon_onnx/)**：手写数字识别、图片分类和**语义搜索**。纯 MoonBit 在浏览器里本地运行文本模型，数据不出设备。
 - 算子覆盖用 ONNX 官方 backend 测试（onnx v1.22.0）衡量：范围内的 **323** 个 node 测试全部通过，范围外的 **125** 个（不支持的数据类型、训练模式等）全部在加载时被正确拒绝，**69** 个官方 pytorch-converted 测试也全部通过。
 - 任何不支持的内容（算子、算子版本、属性、数据类型）都在**加载模型时**报错，并指出是哪个节点。运行时不会悄悄算出一个错误的结果。
 
@@ -127,6 +129,20 @@ let input = @tensor.Tensor::f32([1, 3, 224, 224], pixels) // 或 @tensor.from_pr
 let outputs = session.run([("data", input)])              // [(名字, Tensor)]，按图中声明的顺序
 ```
 
+用 `text` 包求句向量（分词、平均池化和归一化都用 MoonBit 完成；完整程序见 `cmd/onnx_run`）：
+
+```moonbit
+let wp = @text.WordPiece::from_vocab(vocab_txt)           // BERT uncased 的 vocab.txt
+let enc = wp.encode("MoonBit runs ONNX models.")          // [CLS] ... [SEP]，最多 256 个 id
+let n = enc.ids.length()
+let ids = @tensor.Tensor::i64([1, n], enc.ids.map(fn(i) { i.to_int64() }))
+let mask = @tensor.Tensor::i64([1, n], Array::make(n, 1L))
+let types = @tensor.Tensor::i64([1, n], Array::make(n, 0L))
+let hidden = session.run([("input_ids", ids), ("attention_mask", mask), ("token_type_ids", types)])[0].1
+let emb = @text.l2_normalize(@text.mean_pool(hidden.to_f32_array(), 0, n, 384, Array::make(n, 1)))
+let score = @text.cosine_similarity(emb, other_emb)
+```
+
 错误类型是 `@graph.OnnxError`：`DecodeFailed`（protobuf 格式错误，带字节位置）、`Unsupported` / `InvalidModel`（加载时报错，指出节点）、`InvalidInput`（输入的名字、类型、维数或某一维不对）、`RuntimeFailure`（运行时出错，指出节点）。例如：
 
 ```
@@ -138,18 +154,22 @@ decode error: protobuf decode error at byte 3 (model.graph): length-delimited fi
 
 ### 浏览器演示
 
-**https://sayoi7799.github.io/moon_onnx/** ：手写数字识别（MNIST）和图片分类（SqueezeNet 1.1，ImageNet 类别名）。运行时编译成 wasm-gc（190 KB），所有计算都在网页里完成，不上传任何数据，也没有使用 onnxruntime-web。需要支持 WebAssembly GC 的浏览器（Chrome 119+、Firefox 120+、Safari 18.2+）。SqueezeNet 在浏览器里每张图约 230 毫秒。
+**https://sayoi7799.github.io/moon_onnx/** ：第一个标签页是手写数字识别（MNIST）和图片分类（SqueezeNet 1.1，ImageNet 类别名），第二个标签页是**语义搜索**。运行时编译成 wasm-gc，所有计算都在网页里完成，不上传任何数据，也没有使用 onnxruntime-web。需要支持 WebAssembly GC 的浏览器（Chrome 119+、Firefox 120+、Safari 18.2+）。SqueezeNet 在浏览器里每张图约 130 毫秒。
 
-`web/demo` 导出三个函数（`load_model`、`describe`、`run_model`），参数和返回值都只有数字。字节和浮点数通过导入的回调从 JavaScript 逐个取得，因此没有 GC 对象跨越边界。`web/moon_onnx.js` 对它们做了封装：
+**语义搜索：纯 MoonBit 在浏览器里本地运行文本模型，数据不出设备。** 第一次打开这个标签页时，页面下载 all-MiniLM-L6-v2（90 MB），并算出内置 40 条句子（`web/sentences.txt`）的向量。输入任意一句英文，页面列出意思最接近的 5 条、它们的余弦相似度、分词结果和耗时（Chrome 里每次约 60 毫秒）。分词、模型推理、平均池化和归一化都由 MoonBit 完成，JavaScript 只做点积。
+
+`web/demo` 导出五个函数（`load_model`、`describe`、`run_model`、`load_vocab`、`embed_text`），参数和返回值都只有数字。字节和浮点数通过导入的回调从 JavaScript 逐个取得，因此没有 GC 对象跨越边界。`web/moon_onnx.js` 对它们做了封装：
 
 ```js
 import { createRuntime, topK } from "./moon_onnx.js";
 const rt = await createRuntime(await (await fetch("demo.wasm")).arrayBuffer());
 const model = rt.load(new Uint8Array(await (await fetch("mnist-12.onnx")).arrayBuffer()));
 const scores = rt.run(model, pixels /* Float32Array */, [1, 1, 28, 28]);
+const vocab = rt.loadVocab(vocabTxtBytes);                 // Uint8Array
+const { embedding, tokens } = rt.embed(textModel, vocab, "Someone is making music.");
 ```
 
-在本地构建和预览（先运行 `scripts/fetch_models.py`）：`bash scripts/build_web.sh && python -m http.server -d _site 8000`。`node web/smoke_test.mjs` 会用 onnxruntime 的 MNIST 输出检查 wasm-gc 构建，Pages 工作流每次部署前都会运行它。
+在本地构建和预览（先运行 `scripts/fetch_models.py`）：`bash scripts/build_web.sh && python -m http.server -d _site 8000`。`node web/smoke_test.mjs` 会用 onnxruntime 的 MNIST 输出检查 wasm-gc 构建，并检查语义搜索的 41 个句向量和排序，Pages 工作流每次部署前都会运行它。
 
 ### 命令行示例
 
@@ -172,7 +192,18 @@ load     137 ms
 infer    389.8 ms average over 5 runs, best 372 ms
 ```
 
-`INPUT` 可以是二进制 PPM 或 BMP 图片（按模型的输入形状缩放和归一化），也可以是序列化的 `TensorProto`（`.pb`，原样送入模型）。选项：`--labels FILE`（每行一个类别名）、`--repeat N`、`--top K`、`--invert`（MNIST 类模型、浅色纸上写深色数字时使用）。其他图片格式可以这样转换：`python -c "from PIL import Image; Image.open('a.jpg').convert('RGB').save('a.ppm')"`。
+句子向量模型的文本模式：
+
+```bash
+moon run cmd/onnx_run --target native --release -- .cache/models/all-MiniLM-L6-v2.onnx "MoonBit runs ONNX models in the browser." --vocab testdata/text/vocab.txt
+```
+
+```
+tokens   [CLS] moon ##bit runs on ##nx models in the browser . [SEP]
+embedding [384] -0.028211134 -0.10295806 0.01648106 -0.07301441 -0.053374883 ...
+```
+
+`INPUT` 可以是二进制 PPM 或 BMP 图片（按模型的输入形状缩放和归一化），也可以是序列化的 `TensorProto`（`.pb`，原样送入模型）。选项：`--labels FILE`（每行一个类别名）、`--repeat N`、`--top K`、`--invert`（MNIST 类模型、浅色纸上写深色数字时使用）、`--vocab FILE`（文本模式：INPUT 是一句话）。其他图片格式可以这样转换：`python -c "from PIL import Image; Image.open('a.jpg').convert('RGB').save('a.ppm')"`。
 
 ## 支持的算子
 
@@ -286,6 +317,7 @@ pytorch-converted 测试（`onnx/backend/test/data/pytorch-converted`）：只�
 | SqueezeNet 1.1 | squeezenet1.1-7.onnx | 7 | MXNet | Apache-2.0 |
 | MobileNetV2 | mobilenetv2-12.onnx | 12 | PyTorch 1.8 | Apache-2.0 |
 | ResNet-18 v1 | resnet18-v1-7.onnx | 8 | MXNet | Apache-2.0 |
+| all-MiniLM-L6-v2（句子向量） | Hugging Face `sentence-transformers/all-MiniLM-L6-v2` 的 onnx/model.onnx | 14 | PyTorch 2.5 | Apache-2.0（底座模型 MIT） |
 
 与 onnxruntime 1.31.1（CPU，单线程，关闭图优化）对照，每个模型 5 组输入。误差标准是 |ours − ort| ≤ 1e-4 + 1e-3·|ort|，前 5 个类别和顺序必须完全相同。四个模型在 js、wasm-gc、native 上的结果完全一致：
 
@@ -297,6 +329,18 @@ pytorch-converted 测试（`onnx/backend/test/data/pytorch-converted`）：只�
 | resnet18-v1-7 | 5 | 5/5 | 5/5 | 1.5e-5 | 1.9e-3 |
 
 作为对比，onnxruntime 自己开启和关闭优化时，对同样输入的输出最多相差 1.5e-3（MNIST）和 1.3e-5（ImageNet 模型）。
+
+**all-MiniLM-L6-v2**：40 条语料句子（`web/sentences.txt`）和 10 条查询，误差标准相同，在 js、wasm-gc、native 上：
+
+| 检查项 | 结果 |
+|---|---|
+| `text` 分词器给出的 token id 与 Hugging Face tokenizers 对照 | 50/50 完全相同 |
+| `last_hidden_state`（4 句） | 最大绝对误差 2.8e-6 |
+| 句向量（平均池化 + L2 归一化） | 最大绝对误差 1.9e-7 |
+| 6 句补齐后成批运行与逐句运行对照 | 句向量相同 |
+| 每条查询按余弦相似度给语料排序 | 10/10 完全相同（全部 40 个位置） |
+
+分词器另外单独与 Hugging Face tokenizers 0.23.3 对照了 439 个输入（多种文字的句子、重音、中日韩文字、韩文音节、emoji、控制字符和零宽字符、超长单词、截断、400 个随机字符串）：每一步的规范化结果、切词、token 和 id 都完全相同。
 
 **为什么用这个误差标准：** 经过约 20 层的 float32 累加，单是求和顺序不同就会带来约 1e-5 的相对误差（onnxruntime 的 MLAS 内核使用 FMA 和不同的分块方式）。1e-3 相对 / 1e-4 绝对比这高两个数量级，但又远小于可能改变类别排序的差异；前 5 名的检查直接保证了这一点。
 
@@ -318,9 +362,13 @@ pytorch-converted 测试（`onnx/backend/test/data/pytorch-converted`）：只�
 | resnet18-v1-7 | native | 1,073 ms | **394 ms** | 397 / 96 ms | 23.3 ms |
 | | wasm-gc | 904 ms | **536 ms** | 1,080 / 835 ms | |
 | | js（Node 24） | 2,857 ms | **1,217 ms** | 1,981 ms / 超时 | |
+| all-MiniLM-L6-v2 ³ | native | — | **42 ms** | 未测 | 2.4 ms |
+| | wasm-gc | — | **49 ms** | | |
+| | js（Node 24） | — | **118 ms** | | |
 
 ¹ 来自对比那一轮（`bench/compare_matrixlt`，`bench/results/summary.md`），同一台机器，没有重测。Simd 后端在 js 上超时（6 次运行超过 120 秒）。
 ² CPU，单线程，开启全部图优化（`python scripts/bench_ort.py`）。
+³ 一句 12 个 token 的英文，包括分词和池化（`onnx_run --vocab`，20 次平均）。0.1.1 加载不了这个模型（缺 Erf、Equal、Where）。
 
 三个后端对示例图片的预测类别相同（285，chelsea）。
 
@@ -342,28 +390,30 @@ pytorch-converted 测试（`onnx/backend/test/data/pytorch-converted`）：只�
 | `graph` | 模型加载、拓扑排序、常量折叠、Conv + BatchNormalization 融合、按最后使用位置释放中间结果、执行 |
 | `runtime` | 对外的 `Session` API |
 | `vision` | 图片解码（PPM/BMP）、缩放/裁剪、ImageNet 归一化、top-k（示例程序使用） |
+| `text` | BERT WordPiece 分词器（规范化、预切分、WordPiece、[CLS]/[SEP]），字符表由 Hugging Face tokenizers 生成；平均池化、L2 归一化、余弦相似度 |
 | `fileio` | 测试和命令行工具使用的文件读取（native/wasm-gc 用 moonbitlang/x/fs；js 用 Node fs） |
 | `cmd/onnx_run` | 命令行分类工具 |
 | `web/demo` | 带纯数字 JS 接口的 wasm-gc 构建（浏览器演示） |
-| `tests/node`、`tests/models`、`tests/edge` | 官方 backend 测试、整模型测试、边界测试 |
+| `tests/node`、`tests/models`、`tests/edge`、`tests/text` | 官方 backend 测试、整模型测试（图像和文本）、边界测试、分词器与 Hugging Face tokenizers 对照 |
 
 ## 测试
 
-CI（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)）在 Linux、macOS、Windows 上，对 js、wasm-gc、native 三个后端分别运行 `moon check --deny-warn`、`moon build` 和 `moon test`，四个模型全部下载（有整模型测试被跳过就判为失败）。lint job 检查 `moon fmt --check`、`moon info` 不改变已提交的 `.mbti` 文件，以及第三方声明。第三个 job 重新生成全部测试数据（见下文）。改动记录见 [CHANGELOG.md](CHANGELOG.md)。
+CI（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)）在 Linux、macOS、Windows 上，对 js、wasm-gc、native 三个后端分别运行 `moon check --deny-warn`、`moon build` 和 `moon test`，五个模型全部下载（有整模型测试被跳过就判为失败）。lint job 检查 `moon fmt --check`、`moon info` 不改变已提交的 `.mbti` 文件，以及第三方声明。第三个 job 重新生成全部测试数据（见下文）。改动记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 `moon test --target js|wasm-gc|native` 包括：
 
 1. **protobuf / 张量**：解码结果与 Python `onnx` 库对照，覆盖 mnist-12、官方测试文件、一个包含所有属性和存储形式的手工模型、截断的前缀和畸形消息；TensorProto 转换与 `onnx.numpy_helper` 对照；广播与 NumPy 对照。
 2. **算子**：上文的全部官方 backend node 测试和 pytorch-converted 测试。
-3. **模型**：四个模型与 onnxruntime 对照。mnist-12 已提交在仓库里；其余三个在 `scripts/fetch_models.py` 下载之前会被跳过并给出提示。CI 会下载它们，有测试被跳过就判为失败。
+3. **模型**：四个图像模型和 all-MiniLM-L6-v2 与 onnxruntime 对照。mnist-12 已提交在仓库里；其余三个在 `scripts/fetch_models.py` 下载之前会被跳过并给出提示。CI 会下载它们，有测试被跳过就判为失败。
 4. **跨后端**：每个后端都与同一组 onnxruntime / ONNX 参考值对照。
-5. **边界情况**：截断和损坏的模型文件（2 KB 以内的每一个前缀），不支持的算子、域、属性、数据类型和 opset，环和未定义的值，输入类型/维数/某一维/符号维度不匹配，指出节点的运行时错误，以及空张量。
+5. **分词器**：`text` 包与 Hugging Face tokenizers 逐步对照，共 439 个输入。
+6. **边界情况**：截断和损坏的模型文件（2 KB 以内的每一个前缀），不支持的算子、域、属性、数据类型和 opset，环和未定义的值，输入类型/维数/某一维/符号维度不匹配，指出节点的运行时错误，以及空张量。
 
 测试数据尽量以 `.mbt` 文件的形式嵌入，这样每个后端都能运行。较大的模型在测试时从磁盘读取；借助 `fileio`，wasm-gc 也能通过 moonrun 读取文件。
 
 ## 重新生成测试数据
 
-所有期望值都来自 ONNX 官方测试数据和 onnxruntime，没有手写的。版本固定在 `scripts/requirements.txt`（onnx 1.22.0、onnxruntime 1.31.1、numpy 2.3.5、Python 3.12）。
+所有期望值都来自 ONNX 官方测试数据和 onnxruntime，没有手写的。版本固定在 `scripts/requirements.txt`（onnx 1.22.0、onnxruntime 1.31.1、numpy 2.3.5、tokenizers 0.23.3、Python 3.12）。
 
 一次全部重新生成，并与仓库中的文件比对：
 
@@ -379,13 +429,16 @@ CI 的 "regenerate test data" job 每次推送都会运行它。重新生成的�
 py -3.12 -m venv .cache/venv
 .cache/venv/Scripts/python -m pip install -r scripts/requirements.txt
 .cache/venv/Scripts/python scripts/fetch_test_data.py    # onnx v1.22.0 backend 测试（校验 git SHA-1）
-.cache/venv/Scripts/python scripts/fetch_models.py       # Model Zoo 模型和样例数据（校验 sha256）
+.cache/venv/Scripts/python scripts/fetch_models.py       # Model Zoo 模型和样例数据、all-MiniLM-L6-v2（校验 sha256）
 .cache/venv/Scripts/python scripts/gen_proto_fixtures.py # proto/fixtures_wbtest.mbt
 .cache/venv/Scripts/python scripts/gen_tensor_fixtures.py
 .cache/venv/Scripts/python scripts/gen_op_schemas.py     # 由 onnx.defs 生成 ops/schemas.mbt
 .cache/venv/Scripts/python scripts/gen_node_tests.py     # tests/node/data_*_wbtest.mbt
 .cache/venv/Scripts/python scripts/gen_model_tests.py    # testdata/expected、tests/models/manifest_wbtest.mbt
+.cache/venv/Scripts/python scripts/gen_text_model_tests.py # testdata/expected/all-MiniLM-L6-v2、tests/models/text_manifest_wbtest.mbt
 .cache/venv/Scripts/python scripts/gen_edge_fixtures.py
+.cache/venv/Scripts/python scripts/gen_text_tables.py     # 由 tokenizers 生成 text/unicode_tables.mbt
+.cache/venv/Scripts/python scripts/gen_tokenizer_fixtures.py # tests/text/fixtures_wbtest.mbt
 .cache/venv/Scripts/python scripts/gen_samples.py        # web/samples/*.jpg、examples/*
 moon fmt                                                 # 生成的 .mbt 文件以格式化后的形式提交
 bash scripts/bench.sh 5 && .cache/venv/Scripts/python scripts/bench_ort.py
