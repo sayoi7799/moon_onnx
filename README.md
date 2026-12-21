@@ -120,15 +120,19 @@ backends work on native and wasm-gc but time out on js (over 120 s for 6 runs).
 
 | | native | wasm-gc | js |
 |---|---:|---:|---:|
-| moon_onnx | 1,020 | 901 | 3,366 |
+| moon_onnx 0.1.1 | 1,020 | 901 | 3,366 |
+| moon_onnx (unreleased) ³ | 394 | **536** | **1,217** |
 | matrixlt 0.2.0 Scalar / Simd | 1,006 / 141 | 872 / 559 | 3,443 / timeout |
 | matrixlt HEAD Scalar / Simd | 397 / **96** | 1,080 / 835 | 1,981 / timeout |
 
+³ After the kernel work described under [Speed](#speed), measured with
+`scripts/bench.sh` on the same machine. The other rows come from the
+comparison harness, which uses the published 0.1.1.
+
 **Where matrixlt is ahead**
-- **Speed on native.** HEAD with SIMD is about 10× faster than moon_onnx on
-  ResNet-18 (96 vs 1,020 ms), and its scalar code is about 2.6× faster
-  (fusions, a 1×1 convolution without im2col, prepacked weights). On js its
-  scalar backend is about 1.7× faster.
+- **Speed on native.** HEAD with SIMD is about 4× faster than moon_onnx on
+  ResNet-18 (96 vs 394 ms). Its scalar code and ours now run at about the same
+  speed (397 vs 394 ms); against 0.1.1 it was about 2.6× faster.
 - **Breadth.** HEAD computes 1,107 official tests correctly against our 421. It
   covers 115 operator families that we reject, including attention,
   LayerNormalization, RMSNorm, Resize, ConvTranspose, quantization, LSTM and
@@ -151,9 +155,10 @@ backends work on native and wasm-gc but time out on js (over 120 s for 6 runs).
   the same code CI tests on Linux, macOS and Windows. matrixlt's published
   0.2.0 differs from its GitHub HEAD: it cannot load SqueezeNet, and it has
   111 run-time errors on official tests.
-- **wasm-gc and js.** On wasm-gc the two engines are within about 10% of each
-  other on ResNet-18. Our scalar code is the same on every backend, so nothing
-  times out on js.
+- **wasm-gc and js.** On ResNet-18, moon_onnx is now faster than every
+  matrixlt backend on wasm-gc (536 vs 835 ms for HEAD Simd) and on js (1,217 vs
+  1,981 ms for HEAD Scalar; its Simd backend times out). Our code is the same
+  plain loops on every backend, so nothing times out on js.
 
 Next steps for moon_onnx, from the operators matrixlt runs correctly and we
 reject:
@@ -229,11 +234,11 @@ output   resnetv15_dense0_fwd: float32[N,1000]
 tensor   float32[1,3,224,224] from examples/chelsea.ppm
 
 top-5:
-  #1  class 285  score 15.851795  p=55.9%
-  #2  class 281  score 15.005581  p=23.98%
+  #1  class 285  score 15.851796  p=55.9%
+  #2  class 281  score 15.005582  p=23.98%
   ...
-load     118 ms
-infer    1092.2 ms average over 5 runs, best 1083 ms
+load     137 ms
+infer    389.8 ms average over 5 runs, best 372 ms
 ```
 
 `INPUT` can be a binary PPM or BMP image, which is resized and normalized
@@ -380,7 +385,7 @@ native:
 | mnist-12 | 5 | 5/5 | 5/5 | 1.5e-3 (logits are on the order of 10³) | 2.5e-6 |
 | squeezenet1.1-7 | 5 | 5/5 | 5/5 | 2.3e-5 | 7.7e-6 |
 | mobilenetv2-12 | 5 | 5/5 | 5/5 | 1.5e-5 | 5.2e-4 |
-| resnet18-v1-7 | 5 | 5/5 | 5/5 | 1.1e-5 | 4.7e-4 |
+| resnet18-v1-7 | 5 | 5/5 | 5/5 | 1.5e-5 | 1.9e-3 |
 
 For comparison, onnxruntime's own optimized and unoptimized outputs for these
 inputs differ by up to 1.5e-3 (MNIST) and 1.3e-5 (ImageNet models).
@@ -394,24 +399,53 @@ reorder classes. The top-5 check enforces that directly.
 ## Speed
 
 Single thread, release builds, one 224×224 image (MNIST: one 28×28 image),
-averaged over 5 runs on a Windows 11 laptop:
+on a Windows 11 laptop. moon_onnx 0.1.1 and this version were measured back
+to back with `bash scripts/bench.sh 5` (average of 5 runs; MNIST: 100 runs,
+since the timer resolution is 1 ms):
 
-| Model | GMACs | native | wasm-gc | js (Node 24) | onnxruntime 1.31.1 (1 thread, MLAS) |
-|---|---:|---:|---:|---:|---:|
-| mnist-12 | 0.0005 | 0.8 ms | 1.4 ms | 8.6 ms | < 0.1 ms |
-| squeezenet1.1-7 | 0.35 | 236 ms | 214 ms | 802 ms | 5.0 ms |
-| mobilenetv2-12 | 0.30 | 211 ms | 208 ms | 841 ms | 5.8 ms |
-| resnet18-v1-7 | 1.8 | 1092 ms | 950 ms | 3178 ms | 26.3 ms |
+| Model | Backend | moon_onnx 0.1.1 | moon_onnx (unreleased) | matrixlt/onnx HEAD Scalar / Simd ¹ | onnxruntime 1.31.1 ² |
+|---|---|---:|---:|---:|---:|
+| mnist-12 | native | 0.67 ms | **0.33 ms** | 0.3 / 0.2 ms | < 0.1 ms |
+| | wasm-gc | 0.60 ms | **0.41 ms** | 3.2 / 3.3 ms | |
+| | js (Node 24) | 1.72 ms | **1.15 ms** | 5.7 / 100 ms | |
+| squeezenet1.1-7 | native | 229 ms | **89 ms** | 87 / 24 ms | 5.2 ms |
+| | wasm-gc | 203 ms | **127 ms** | 224 / 139 ms | |
+| | js (Node 24) | 647 ms | **320 ms** | 365 ms / timeout | |
+| mobilenetv2-12 | native | 207 ms | **87 ms** | 81 / 24 ms | 5.5 ms |
+| | wasm-gc | 188 ms | **127 ms** | 221 / 136 ms | |
+| | js (Node 24) | 711 ms | **367 ms** | 324 ms / timeout | |
+| resnet18-v1-7 | native | 1,073 ms | **394 ms** | 397 / 96 ms | 23.3 ms |
+| | wasm-gc | 904 ms | **536 ms** | 1,080 / 835 ms | |
+| | js (Node 24) | 2,857 ms | **1,217 ms** | 1,981 ms / timeout | |
 
-Timer resolution is 1 ms, so the MNIST times are only approximate. All
-three backends predict the same class for the example image (285, chelsea).
-Reproduce with `bash scripts/bench.sh 5` and `python scripts/bench_ort.py`.
+¹ From the comparison round (`bench/compare_matrixlt`, `bench/results/summary.md`),
+same machine, not rerun. The Simd backend times out on js (over 120 s for 6 runs).
+² CPU, 1 thread, all graph optimizations (`python scripts/bench_ort.py`).
 
-Convolution uses im2col followed by a cache-blocked float32 GEMM
-(i-k-j loop order). 1×1 convolutions skip im2col, and depthwise
-convolutions use a direct loop. There is no SIMD or multithreading, which
-explains most of the gap to onnxruntime. Raising performance is future
-work; the MVP prioritizes correctness.
+All backends predict the same class for the example image (285, chelsea).
+
+**What changed in this version.** A profile came first: on ResNet-18 the
+matrix multiplication inside Conv took about 87% of the time, im2col and its
+allocation about 2.5%, BatchNormalization 0.2%.
+- GEMM checks its bounds once per call, then runs unchecked loops that update
+  four rows of the output per row of B. On native the C compiler vectorizes
+  the inner loop; on wasm-gc and js the per-element checks are gone. Every
+  output still adds its products in the same order, so results are
+  bit-for-bit unchanged.
+- Depthwise convolution, 2-D MaxPool/AveragePool and im2col handle the
+  interior of the image without bounds tests, im2col reuses one buffer, and
+  Relu/Clip run a plain loop. Also bit-for-bit unchanged.
+- Conv + BatchNormalization pairs are folded into the Conv weights at load
+  time. This changes the last bits of ResNet-18's output (max error against
+  onnxruntime 1.1e-5 → 1.5e-5, same top-5) and its speedup is within noise.
+- No SIMD. MoonBit's `moonbitlang/core/simd` is experimental and loads vectors
+  from byte arrays only. In a test GEMM it was 8× slower than plain loops on
+  wasm-gc and thousands of times slower on js, where it is emulated; on native
+  the C compiler already vectorizes the plain loop to the same speed. That is
+  the same pattern as matrixlt's Simd backend: fast on native, timeouts on js.
+
+The remaining gap to onnxruntime (17× on ResNet-18, native) comes mostly from
+its hand-written SIMD kernels with FMA, packed weights and register tiling.
 
 ## Architecture
 
@@ -420,7 +454,7 @@ work; the MVP prioritizes correctness.
 | `proto` | Protobuf wire-format decoder and ONNX messages (Model/Graph/Node/Attribute/Tensor/ValueInfo) |
 | `tensor` | Tensor type (one contiguous buffer per dtype), shapes, strides, broadcasting, TensorProto → Tensor |
 | `ops` | Operator kernels and the registry: version resolution, attribute and type validation at load time |
-| `graph` | Model loading, topological sort, Constant folding, liveness-based release, execution |
+| `graph` | Model loading, topological sort, Constant folding, Conv + BatchNormalization folding, liveness-based release, execution |
 | `runtime` | Public `Session` API |
 | `vision` | Image decoding (PPM/BMP), resize/crop, ImageNet normalization, top-k (used by the examples) |
 | `fileio` | File reading for tests and the CLI (native/wasm-gc: moonbitlang/x/fs; js: Node fs) |

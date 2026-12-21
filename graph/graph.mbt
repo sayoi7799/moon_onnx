@@ -2,13 +2,15 @@
 //
 // load():
 //   1. decode the protobuf;
-//   2. convert initializers and check graph inputs/outputs;
+//   2. convert initializers and check graph inputs/outputs; fold
+//      Conv + BatchNormalization pairs into the Conv weights (fuse.mbt);
 //   3. topologically sort the nodes (Kahn's algorithm), rejecting undefined
 //      inputs, duplicate outputs and cycles;
 //   4. prepare every node in order: resolve its operator version, validate
 //      attributes and input dtypes, propagate output dtypes. Constant nodes
 //      are evaluated immediately so later nodes can validate against them;
-//   5. compute, for each intermediate value, the last step that reads it.
+//   5. compute, for each intermediate value, the last step that reads it,
+//      and drop constants nothing reads.
 // run():
 //   bind inputs by name (checking dtype and shape), execute the steps in
 //   order and drop every intermediate tensor right after its last use.
@@ -125,6 +127,8 @@ pub struct Model {
   /// Slots to drop after each step.
   release : Array[Array[Int32]]
   node_count : Int32
+  /// Versioned labels of nodes folded away at load (still part of the graph).
+  priv folded_ops : Array[String]
 }
 
 ///|
@@ -162,10 +166,10 @@ pub fn Model::node_count(self : Model) -> Int32 {
 pub fn Model::operators(self : Model) -> Array[String] {
   let seen : Map[String, Bool] = Map([])
   let out = []
-  for s in self.steps {
-    if !seen.contains(s.label) {
-      seen[s.label] = true
-      out.push(s.label)
+  for label in [..self.steps.map(fn(s) { s.label }), ..self.folded_ops] {
+    if !seen.contains(label) {
+      seen[label] = true
+      out.push(label)
     }
   }
   out.sort()
@@ -298,8 +302,25 @@ pub fn load(bytes : BytesView) -> Model raise OnnxError {
     inputs.push({ name: vi.name, dtype: dt, shape, })
     input_slots.push(id)
   }
+  // fold Conv + BatchNormalization pairs into the Conv weights
+  let (nodes, orig_index, folded_ops) = fuse_conv_batchnorm(
+    g.nodes,
+    opset,
+    g.outputs.map(fn(vi) { vi.name }),
+    fn(name) {
+      match slots.get(name) {
+        Some(id) => const_by_slot.get(id)
+        None => None
+      }
+    },
+    fn(name) { slots.contains(name) },
+    fn(name, t) {
+      let id = new_slot(name, Some(t.dtype()))
+      constants.push((id, t))
+      const_by_slot[id] = t
+    },
+  )
   // producers for topological sort
-  let nodes = g.nodes
   let producer : Map[String, Int32] = Map([])
   for i, n in nodes {
     for o in n.outputs {
@@ -308,7 +329,7 @@ pub fn load(bytes : BytesView) -> Model raise OnnxError {
       }
       if slots.contains(o) || producer.contains(o) {
         raise InvalidModel(
-          "\{node_label(i, n)}: output '\{o}' is already defined",
+          "\{node_label(orig_index[i], n)}: output '\{o}' is already defined",
         )
       }
       producer[o] = i
@@ -332,7 +353,7 @@ pub fn load(bytes : BytesView) -> Model raise OnnxError {
         None =>
           if !slots.contains(inp) {
             raise InvalidModel(
-              "\{node_label(i, n)}: input '\{inp}' is not a graph input, initializer or node output",
+              "\{node_label(orig_index[i], n)}: input '\{inp}' is not a graph input, initializer or node output",
             )
           }
       }
@@ -366,7 +387,7 @@ pub fn load(bytes : BytesView) -> Model raise OnnxError {
     let stuck = []
     for i in 0..<nodes.length() {
       if indegree[i] > 0 && stuck.length() < 3 {
-        stuck.push(node_label(i, nodes[i]))
+        stuck.push(node_label(orig_index[i], nodes[i]))
       }
     }
     raise InvalidModel("the graph has a cycle involving \{stuck.join(", ")}")
@@ -375,7 +396,7 @@ pub fn load(bytes : BytesView) -> Model raise OnnxError {
   let steps = []
   for i in order {
     let n = nodes[i]
-    let label = node_label(i, n)
+    let label = node_label(orig_index[i], n)
     if n.domain != "" && n.domain != "ai.onnx" {
       raise Unsupported(
         "\{label}: operator domain '\{n.domain}' is not supported (only the default ONNX domain)",
@@ -434,7 +455,7 @@ pub fn load(bytes : BytesView) -> Model raise OnnxError {
       continue
     }
     steps.push({
-      index: i,
+      index: orig_index[i],
       label: "\{n.op_type}-\{since}",
       inputs: in_ids,
       outputs: out_ids,
@@ -470,6 +491,11 @@ pub fn load(bytes : BytesView) -> Model raise OnnxError {
       }
     }
   }
+  // constants that no step reads and that are not outputs (for example the
+  // original weights of a folded Conv + BatchNormalization) are dropped
+  let constants = constants.filter(fn(c) {
+    last_use[c.0] >= 0 || output_slots.contains(c.0)
+  })
   let keep = FixedArray::make(num_slots, false)
   for id in output_slots {
     keep[id] = true
@@ -507,7 +533,8 @@ pub fn load(bytes : BytesView) -> Model raise OnnxError {
     num_slots,
     steps,
     release,
-    node_count: nodes.length(),
+    node_count: g.nodes.length(),
+    folded_ops,
   }
 }
 

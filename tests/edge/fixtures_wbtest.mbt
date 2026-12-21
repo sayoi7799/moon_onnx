@@ -22,6 +22,12 @@ let edge_models : Map[String, String] = {
   "int_div_zero": "CAgSF21vb25fb25ueCBlZGdlIGZpeHR1cmVzOk8KFAoBYQoBYhIBYxoEZGl2MCIDRGl2EgRlZGdlWg8KAWESCgoICAYSBAoCCAJaDwoBYhIKCggIBhIECgIIAmIPCgFjEgoKCAgGEgQKAggCQgQKABAR",
   "symbolic_pair": "CAgSF21vb25fb25ueCBlZGdlIGZpeHR1cmVzOl0KEwoBcAoBcRIBchoDYWRkIgNBZGQSBGVkZ2VaFAoBcBIPCg0IARIJCgMSAU4KAggDWhQKAXESDwoNCAESCQoDEgFOCgIIA2IUCgFyEg8KDQgBEgkKAxIBTgoCCANCBAoAEBE=",
   "empty_tensors": "CAgSF21vb25fb25ueCBlZGdlIGZpeHR1cmVzOtkBChkKAWUKAWUSAXMaCWFkZF9lbXB0eSIDQWRkChgKAXMSAXIaCnJlbHVfZW1wdHkiBFJlbHUKNQoBcgoEYXhlcxIDc3VtGglzdW1fZW1wdHkiCVJlZHVjZVN1bSoPCghrZWVwZGltcxgAoAECCiIKAXISAXQaD3RyYW5zcG9zZV9lbXB0eSIJVHJhbnNwb3NlEgRlZGdlKhQIARAHQgRheGVzSggAAAAAAAAAAFoTCgFlEg4KDAgBEggKAggACgIIA2ILCgNzdW0SBAoCCAFiCQoBdBIECgIIAUIECgAQEQ==",
+  "fuse_conv_bn": "CAgSF21vb25fb25ueCBlZGdlIGZpeHR1cmVzOs4GCjoKAXgKAXcKAmNiEgFjGgRjb252IgRDb252KgwKBWdyb3VwGAKgAQIqEQoEcGFkc0ABQAFAAUABoAEHClYKAWMKCGJuX3NjYWxlCghibl9zaGlmdAoHYm5fbWVhbgoGYm5fdmFyEgF5GgJibiISQmF0Y2hOb3JtYWxpemF0aW9uKhEKB2Vwc2lsb24VAABAP6ABARIEZWRnZSrAAwgGCAIIAwgDEAFCAXdKsAMAAEA/AACAPgAAgD4AAEA/AACAPgAAAD8AAAA/AAAAvwAAQL8AAIC+AAAAvwAAQD8AAEA/AABAvwAAAAAAAAA/AABAvwAAAD8AAEC/AAAAAAAAAD8AAIC+AACAvgAAAL8AAAA/AAAAvwAAQD8AAAAAAAAAAAAAAAAAAIA+AAAAAAAAAAAAAEA/AAAAPwAAAD8AAIA+AACAPgAAgL4AAEA/AAAAAAAAAL8AAAA/AAAAvwAAQD8AAIA+AABAvwAAQL8AAAAAAABAvwAAQL8AAAAAAABAPwAAAAAAAAA/AABAPwAAAD8AAIA+AAAAAAAAAAAAAAC/AAAAAAAAgL4AAAC/AABAPwAAQL8AAEC/AAAAvwAAQD8AAIA+AABAPwAAAL8AAAA/AACAvgAAAAAAAEC/AACAPgAAAD8AAIA+AAAAvwAAAAAAAAC/AABAPwAAQD8AAAC/AAAAAAAAQD8AAAA/AACAPgAAgD4AAEC/AAAAPwAAAAAAAEC/AAAAvwAAAAAAAAA/AAAAAAAAgD4AAEA/AACAPgAAgL4AAIA+AACAPgAAQL8AAEC/AACAPgAAgL4qIggGEAFCAmNiShgAAIA+AAAAvwAAAL8AAEC/AACAvgAAQD8qKAgGEAFCCGJuX3NjYWxlShgAAAC/AAAAvwAAAD8AAABAAAAAvwAAAD8qKAgGEAFCCGJuX3NoaWZ0ShgAAIC+AAAAPwAAgL4AAAA/AACAPgAAQD8qJwgGEAFCB2JuX21lYW5KGAAAAEAAAMC/AACAPgAAgL4AAAC/AACAvyomCAYQAUIGYm5fdmFyShgAAAC/AACAPgAAUEAAAAC/AACAPgAAUEBaGwoBeBIWChQIARIQCgIIAgoCCAQKAggFCgIIBWIJCgF5EgQKAggBQgQKABAR",
+  "fuse_conv_bn_opset7": "CAgSF21vb25fb25ueCBlZGdlIGZpeHR1cmVzOpsGCicKAXgKAXcSAWMaBGNvbnYiBENvbnYqEAoHc3RyaWRlc0ACQAKgAQcKZgoBYwoIYm5fc2NhbGUKCGJuX3NoaWZ0Cgdibl9tZWFuCgZibl92YXISAWIaAmJuIhJCYXRjaE5vcm1hbGl6YXRpb24qEQoHZXBzaWxvbhUAAAAAoAEBKg4KB3NwYXRpYWwYAaABAgoSCgFiEgF5GgRyZWx1IgRSZWx1EgRlZGdlKsADCAQIAwgDCAMQAUIBd0qwAwAAQL8AAEA/AAAAPwAAAAAAAAC/AACAPgAAgL4AAIA+AABAvwAAAL8AAAA/AABAvwAAgD4AAIC+AABAvwAAAD8AAIA+AAAAPwAAQD8AAAA/AAAAPwAAQL8AAEA/AABAPwAAgD4AAAA/AAAAPwAAQD8AAEA/AAAAAAAAAD8AAEA/AACAvgAAQL8AAAC/AABAvwAAAAAAAEC/AAAAvwAAAL8AAIA+AAAAvwAAQD8AAAC/AABAPwAAAAAAAAC/AABAvwAAgL4AAIA+AABAvwAAAL8AAEC/AACAPgAAQL8AAEC/AAAAAAAAgL4AAAAAAABAPwAAQD8AAAAAAACAPgAAAD8AAAAAAACAPgAAAL8AAIA+AAAAvwAAAL8AAAA/AACAPgAAgL4AAEC/AAAAvwAAAD8AAAAAAABAPwAAQD8AAAA/AABAvwAAQL8AAIA+AACAvgAAAD8AAIC+AAAAvwAAQL8AAIC+AACAPgAAQL8AAAA/AACAvgAAgL4AAIA+AABAPwAAAAAAAAA/AACAvgAAQL8AAAA/AAAAPwAAAD8AAEA/AAAAAAAAAL8AAIA+AACAPiogCAQQAUIIYm5fc2NhbGVKEAAAAL8AAAA/AACAvwAAAD8qIAgEEAFCCGJuX3NoaWZ0ShAAAKA/AADgvwAAgL4AAEA/Kh8IBBABQgdibl9tZWFuShAAAADAAAAAPwAA4D8AAMA/Kh4IBBABQgZibl92YXJKEAAAgEEAAIBBAACAPwAAgD5aGwoBeBIWChQIARIQCgIIAQoCCAMKAggHCgIIB2IJCgF5EgQKAggBQgQKABAH",
+  "nofuse_conv_read_twice": "CAgSF21vb25fb25ueCBlZGdlIGZpeHR1cmVzOtACChUKAXgKAXcSAWMaBGNvbnYiBENvbnYKVgoBYwoIYm5fc2NhbGUKCGJuX3NoaWZ0Cgdibl9tZWFuCgZibl92YXISAWIaAmJuIhJCYXRjaE5vcm1hbGl6YXRpb24qEQoHZXBzaWxvbhUAAAAAoAEBChMKAWMKAWISAXkaA2FkZCIDQWRkEgRlZGdlKicIAwgCCAEIARABQgF3ShgAAAA/AAAAvwAAAAAAAAC/AACAvgAAgL4qHAgDEAFCCGJuX3NjYWxlSgwAAAC/AAAAAAAAAMAqHAgDEAFCCGJuX3NoaWZ0SgwAAEC/AADAPwAAgL4qGwgDEAFCB2JuX21lYW5KDAAAgD4AAOC/AAAAvyoaCAMQAUIGYm5fdmFySgwAAIBAAACAQAAAgD9aGwoBeBIWChQIARIQCgIIAQoCCAIKAggECgIIBGIJCgF5EgQKAggBQgQKABAR",
+  "nofuse_conv_is_output": "CAgSF21vb25fb25ueCBlZGdlIGZpeHR1cmVzOsYCChUKAXgKAXcSAWMaBGNvbnYiBENvbnYKVgoBYwoIYm5fc2NhbGUKCGJuX3NoaWZ0Cgdibl9tZWFuCgZibl92YXISAXkaAmJuIhJCYXRjaE5vcm1hbGl6YXRpb24qEQoHZXBzaWxvbhUAAAAAoAEBEgRlZGdlKicIAwgCCAEIARABQgF3ShgAAAC/AAAAAAAAgD4AAEA/AAAAAAAAQD8qHAgDEAFCCGJuX3NjYWxlSgwAAIA/AADAPwAAwL8qHAgDEAFCCGJuX3NoaWZ0SgwAAIC+AADgPwAAgD8qGwgDEAFCB2JuX21lYW5KDAAAoL8AAMA/AACgPyoaCAMQAUIGYm5fdmFySgwAAIA/AACAPwAAgD9aGwoBeBIWChQIARIQCgIIAQoCCAIKAggECgIIBGIJCgFjEgQKAggBYgkKAXkSBAoCCAFCBAoAEBE=",
+  "fuse_shared_weight": "CAgSF21vb25fb25ueCBlZGdlIGZpeHR1cmVzOs0ECioKAXgKAXcSAmMxGgVjb252MSIEQ29udioRCgRwYWRzQAFAAUABQAGgAQcKWAoCYzEKCGJuX3NjYWxlCghibl9zaGlmdAoHYm5fbWVhbgoGYm5fdmFyEgJ5MRoCYm4iEkJhdGNoTm9ybWFsaXphdGlvbioRCgdlcHNpbG9uFQAAAACgAQEKKgoBeAoBdxICeTIaBWNvbnYyIgRDb252KhEKBHBhZHNAAUABQAFAAaABBxIEZWRnZSroAQgDCAIIAwgDEAFCAXdK2AEAAEC/AAAAvwAAAL8AAAAAAABAPwAAgD4AAAAAAABAPwAAAL8AAAC/AACAPgAAAD8AAAC/AAAAvwAAAAAAAAA/AAAAvwAAAD8AAAAAAACAPgAAgD4AAAAAAAAAAAAAQD8AAIC+AABAPwAAAD8AAAC/AABAPwAAgL4AAAC/AAAAvwAAQL8AAIC+AABAvwAAAAAAAEA/AABAPwAAQD8AAAC/AAAAvwAAgD4AAEA/AAAAPwAAAL8AAAA/AAAAAAAAAAAAAAAAAAAAAAAAQD8AAAA/AABAvwAAAD8qHAgDEAFCCGJuX3NjYWxlSgwAAIC/AAAAvwAAAD8qHAgDEAFCCGJuX3NoaWZ0SgwAAABAAADgvwAAAAAqGwgDEAFCB2JuX21lYW5KDAAAgL8AAOA/AACAvioaCAMQAUIGYm5fdmFySgwAAIBAAACAQAAAgD5aGwoBeBIWChQIARIQCgIIAQoCCAIKAggECgIIBGIKCgJ5MRIECgIIAWIKCgJ5MhIECgIIAUIECgAQEQ==",
+  "conv_bn_training": "CAgSF21vb25fb25ueCBlZGdlIGZpeHR1cmVzOsQCChUKAXgKAXcSAWMaBGNvbnYiBENvbnYKXwoBYwoIYm5fc2NhbGUKCGJuX3NoaWZ0Cgdibl9tZWFuCgZibl92YXISAXkaCGJuX3RyYWluIhJCYXRjaE5vcm1hbGl6YXRpb24qFAoNdHJhaW5pbmdfbW9kZRgBoAECEgRlZGdlKicIAwgCCAEIARABQgF3ShgAAAAAAAAAvwAAQL8AAAC/AABAPwAAgL4qHAgDEAFCCGJuX3NjYWxlSgwAAAA/AAAAvwAAwD8qHAgDEAFCCGJuX3NoaWZ0SgwAAOC/AACAvwAAgD4qGwgDEAFCB2JuX21lYW5KDAAAoD8AAIC+AABAPyoaCAMQAUIGYm5fdmFySgwAAIA/AACAPwAAgD9aGwoBeBIWChQIARIQCgIIAQoCCAIKAggECgIIBGIJCgF5EgQKAggBQgQKABAR",
 }
 
 ///|
@@ -31,3 +37,181 @@ let empty_expected : (Array[Int32], Array[Double], Array[Int32]) = (
   [0.0, 0.0, 0.0],
   [3, 0],
 )
+
+///|
+/// Input x of each Conv + BatchNormalization fixture: (shape, values)
+let fusion_inputs : Map[String, (Array[Int32], Array[Double])] = {
+  "fuse_conv_bn": (
+    [2, 4, 5, 5],
+    [
+      2.0, -1.5, -2.0, 1.0, -2.0, -1.0, 0.0, 1.5, -2.0, 0.5, 0.0, -1.5, 1.5, 1.5,
+      0.0, 2.0, 0.5, 2.0, 2.0, 0.5, -1.0, -1.5, 0.5, -1.5, 1.0, 2.0, -1.0, 0.0, -2.0,
+      -1.5, -0.5, 1.5, 2.0, 0.5, 0.5, 0.5, -2.0, -0.5, 2.0, -0.5, -1.5, -1.0, 1.0,
+      -2.0, 2.0, 1.5, 0.5, 0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 1.0, -2.0, -2.0, 1.0, -0.5,
+      1.5, -2.0, 2.0, -1.5, -0.5, 2.0, -2.0, 0.5, 1.0, -0.5, -2.0, 0.0, -0.5, 1.5,
+      1.0, -0.5, -2.0, 0.5, -1.0, 1.0, 1.5, -0.5, 2.0, 0.0, 0.0, 1.0, 1.5, 2.0, 2.0,
+      -1.5, -0.5, 2.0, -1.0, -2.0, 0.5, 1.0, 1.0, 1.5, 0.5, -1.5, 1.5, -0.5, 1.5,
+      1.5, 2.0, -2.0, 1.5, 0.5, 0.0, 1.5, 2.0, 0.0, -2.0, 1.0, -1.0, -1.0, -1.5,
+      -1.5, 2.0, -0.5, -2.0, -1.5, -0.5, -0.5, -1.0, 2.0, 1.5, 0.5, 2.0, -0.5, -1.5,
+      -1.0, -2.0, 2.0, -1.5, 0.0, -1.5, 2.0, -1.5, 0.0, 2.0, 0.0, 2.0, 2.0, 1.0,
+      1.0, 0.5, 0.5, 1.5, -0.5, 2.0, 1.5, -0.5, -0.5, 1.0, 2.0, -2.0, -2.0, -1.0,
+      -0.5, -1.5, 0.0, 0.0, 2.0, 1.0, -1.0, 1.5, 1.5, 1.0, 1.0, -1.0, 1.0, -1.5,
+      0.5, 2.0, 2.0, -1.0, -1.0, 0.5, -0.5, 1.0, -1.5, -1.5, -2.0, 0.0, -1.5, -1.0,
+      2.0, 1.5, 1.5, 0.5, -1.5, 1.0, 0.5, 2.0, 0.0, -1.5, 0.5, 0.0, 0.5, -0.5, -1.0,
+    ],
+  ),
+  "fuse_conv_bn_opset7": (
+    [1, 3, 7, 7],
+    [
+      -2.0, 1.0, -1.0, 1.5, 0.0, 2.0, -1.5, -1.5, -0.5, -2.0, 0.0, 0.5, 0.5, -1.5,
+      -1.5, 0.5, 0.5, 2.0, 2.0, -0.5, -1.5, -1.0, 1.5, 0.0, 2.0, 0.5, 0.5, -2.0,
+      0.5, -0.5, 1.5, -1.5, -1.5, 0.5, 1.0, 1.5, 0.0, -0.5, -1.0, -0.5, 0.5, 0.0,
+      -1.0, -1.5, 1.0, -1.0, -1.5, -1.0, 1.5, 0.0, 0.5, -2.0, -0.5, 1.0, 1.0, 0.5,
+      1.5, -1.0, -1.5, -2.0, -1.5, 1.0, 2.0, -1.5, 0.0, -1.5, 1.5, -1.5, 0.5, -2.0,
+      1.0, 2.0, 1.0, -1.0, 1.5, -1.0, 1.0, 1.5, 0.0, 0.5, 1.5, -1.5, -2.0, -0.5,
+      -1.5, 1.5, 1.5, -0.5, -1.0, 1.0, 0.0, -2.0, 0.5, 1.0, -2.0, 1.0, 0.0, 1.5,
+      1.5, 1.0, -0.5, -0.5, 1.0, -2.0, -1.0, 0.0, 2.0, 1.0, 1.5, -1.5, -1.0, -1.0,
+      1.0, 0.0, -1.5, 1.0, 0.5, 2.0, 0.5, -1.5, 1.5, -1.5, -2.0, 1.5, 0.0, 0.5, -1.5,
+      1.0, -0.5, 2.0, 0.5, 2.0, 1.5, 1.5, -2.0, 1.0, 0.5, -0.5, -1.0, 0.5, -1.5,
+      -1.5, 1.5, 1.0, 0.5, 1.0, -1.0,
+    ],
+  ),
+  "nofuse_conv_read_twice": (
+    [1, 2, 4, 4],
+    [
+      1.0, 1.0, -0.5, -2.0, 1.5, -1.0, 2.0, -0.5, -0.5, 1.5, -1.5, -2.0, 1.0, 2.0,
+      2.0, -1.5, -1.5, -0.5, 1.0, 2.0, 1.5, -0.5, 2.0, -1.0, -1.5, -0.5, -2.0, 1.0,
+      2.0, -2.0, -1.5, -1.5,
+    ],
+  ),
+  "nofuse_conv_is_output": (
+    [1, 2, 4, 4],
+    [
+      0.0, -1.5, -2.0, -2.0, -1.0, -0.5, -1.0, 0.0, 1.0, -1.0, 0.0, 1.0, -2.0, 2.0,
+      2.0, -1.0, 1.5, -1.0, 2.0, 0.5, -1.0, -2.0, -0.5, 1.0, -1.0, 0.0, -1.5, -0.5,
+      -2.0, 2.0, 0.0, 1.5,
+    ],
+  ),
+  "fuse_shared_weight": (
+    [1, 2, 4, 4],
+    [
+      1.0, 1.5, 1.5, 2.0, 1.0, 1.5, 1.0, -1.0, 1.5, 1.0, 1.0, 2.0, 1.0, -0.5, -1.0,
+      -1.0, -1.5, -2.0, 1.0, 1.5, -1.5, -0.5, 2.0, 1.5, 0.5, 2.0, -1.0, 1.5, 2.0,
+      0.5, -1.5, -1.0,
+    ],
+  ),
+}
+
+///|
+/// onnxruntime outputs of each fixture: (name, shape, values)
+let fusion_expected : Map[String, Array[(String, Array[Int32], Array[Double])]] = {
+  "fuse_conv_bn": [
+    (
+      "y",
+      [2, 6, 5, 5],
+      [
+        1.625, 1.125, 3.125, 0.0, 3.0, 3.25, 1.25, 7.375, 3.375, -0.75, 2.25, -1.0,
+        8.25, -1.125, 2.0, 1.0, -1.5, -1.625, -2.75, 2.75, 3.0, -2.125, 3.25, -2.625,
+        0.5, -0.625, -1.6875, -0.125, -2.6875, 0.4375, 1.1875, 1.0625, -0.75, -0.625,
+        -0.875, 0.5625, -1.1875, 1.375, 0.3125, -0.9375, 0.5625, -0.375, 0.625, -0.0625,
+        1.375, -0.625, -0.125, -0.875, 0.75, 0.5625, -0.40625, 0.8125, -0.65625,
+        0.71875, -0.1875, -0.78125, -0.90625, -0.8125, 0.6875, -0.71875, -0.65625,
+        -0.625, -0.96875, -0.84375, 0.34375, 0.46875, 0.25, -1.4375, 0.375, -0.4375,
+        -0.0625, -0.84375, -0.5625, -0.375, -1.0625, -0.5, 8.5, -2.5, -6.0, -1.5,
+        0.5, -12.0, 2.5, -0.5, -13.0, 2.5, -28.5, -9.5, 10.0, 5.5, -0.5, 18.5, -9.5,
+        -2.0, -2.5, 3.5, -14.5, 5.0, -8.5, -8.5, 0.0, 0.0, -1.6875, 1.0625, 0.0,
+        0.3125, -1.3125, -1.3125, 0.4375, 0.375, -1.0, 4.0, -0.8125, -2.375, -0.0625,
+        -1.0625, -0.3125, 1.6875, -0.625, -2.75, 0.8125, 0.75, -1.125, 0.125, 0.9375,
+        1.59375, 0.4375, 1.25, 1.09375, 1.40625, 1.5625, 1.46875, 0.34375, 1.25,
+        1.59375, 0.6875, 2.46875, 1.6875, 0.625, 0.53125, 1.84375, 0.5625, 1.1875,
+        1.75, 0.71875, 1.375, 1.1875, -0.21875, 1.09375, 2.21875, -1.5, 4.25, -0.875,
+        0.75, 0.875, -0.125, 1.5, -4.25, -0.125, -2.125, 1.625, 2.875, -2.0, 2.0,
+        -1.0, 3.75, 4.0, -2.625, 9.125, 4.5, 1.625, 4.75, -1.0, 4.5, 1.625, 0.6875,
+        0.75, -1.0625, 1.5, 0.0, -1.3125, 1.5, 1.4375, 1.0625, -1.375, -2.125, -1.25,
+        -1.6875, -0.625, -0.1875, -0.375, -0.875, -1.75, -1.3125, -2.1875, -0.6875,
+        -0.875, 1.375, 0.75, -0.5625, -1.53125, 0.03125, 0.375, 0.15625, -0.65625,
+        -0.09375, -1.65625, 0.5, 0.5625, 0.34375, 0.3125, -0.84375, 0.0, -0.3125,
+        -0.1875, -1.65625, -0.71875, -0.25, -0.75, -0.59375, -1.71875, -0.96875,
+        -1.09375, -1.75, -0.59375, 2.5, -4.5, 5.0, -7.0, -1.0, -10.5, 12.0, 1.5,
+        13.0, -7.0, -6.5, -22.5, 2.0, -15.5, -6.5, 4.5, 6.5, -1.5, -8.0, -10.0, 5.5,
+        -1.5, 4.5, -1.5, 0.5, 0.0625, 0.3125, -0.25, 1.1875, 2.0625, 1.0625, -1.3125,
+        -0.1875, -0.0625, -0.1875, 0.3125, -0.1875, 1.1875, 1.375, 0.625, -2.25,
+        -0.4375, 0.4375, 2.125, 0.5, -0.1875, -2.0, -1.0, 2.0625, 1.8125, 1.0625,
+        1.28125, 1.21875, 0.96875, 1.0625, 1.71875, 1.0625, 1.78125, 1.75, 0.46875,
+        0.90625, 0.6875, 0.71875, 1.3125, 0.84375, 1.0625, 0.9375, 1.375, 1.75, 1.8125,
+        1.625, 1.28125, 1.125, 0.90625, 1.0625,
+      ],
+    ),
+  ],
+  "fuse_conv_bn_opset7": [
+    (
+      "y",
+      [1, 4, 3, 3],
+      [
+        0.15625, 0.9375, 1.40625, 0.6875, 0.375, 1.0, 1.9375, 0.671875, 0.515625,
+        0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.5, 0.375, 0.75, 3.625, 4.75,
+        8.75, 1.625, 3.375, 2.25, 1.875, 3.0, 0.0, 1.75, 1.5, 3.75, 2.75, 0.0, 2.125,
+      ],
+    ),
+  ],
+  "nofuse_conv_read_twice": [
+    (
+      "y",
+      [1, 3, 4, 4],
+      [
+        0.25, -0.125, -1.25, -2.1875, -0.6875, -0.875, -0.6875, -0.5, -0.3125, 0.0625,
+        -0.5, -1.8125, -1.0625, 0.8125, 0.625, -0.6875, 2.25, 1.75, 1.0, 0.5, 0.75,
+        1.75, 0.5, 2.0, 2.25, 1.75, 2.5, 1.0, 0.5, 2.5, 2.25, 2.25, -1.375, -1.125,
+        -1.125, -1.25, -0.5, -1.625, -0.25, -1.625, -1.75, -1.0, -2.125, -1.5, -0.5,
+        -1.25, -1.125, -2.0,
+      ],
+    ),
+  ],
+  "nofuse_conv_is_output": [
+    (
+      "c",
+      [1, 3, 4, 4],
+      [
+        0.0, 0.75, 1.0, 1.0, 0.5, 0.25, 0.5, 0.0, -0.5, 0.5, 0.0, -0.5, 1.0, -1.0,
+        -1.0, 0.5, 1.125, -1.125, 1.0, -0.125, -1.0, -1.625, -0.625, 0.75, -0.5,
+        -0.25, -1.125, -0.125, -2.0, 2.0, 0.5, 0.875, 1.125, -0.75, 1.5, 0.375, -0.75,
+        -1.5, -0.375, 0.75, -0.75, 0.0, -1.125, -0.375, -1.5, 1.5, 0.0, 1.125,
+      ],
+    ),
+    (
+      "y",
+      [1, 3, 4, 4],
+      [
+        1.0, 1.75, 2.0, 2.0, 1.5, 1.25, 1.5, 1.0, 0.5, 1.5, 1.0, 0.5, 2.0, 0.0, 0.0,
+        1.5, 1.1875, -2.1875, 1.0, -0.6875, -2.0, -2.9375, -1.4375, 0.625, -1.25,
+        -0.875, -2.1875, -0.6875, -3.5, 2.5, 0.25, 0.8125, 1.1875, 4.0, 0.625, 2.3125,
+        4.0, 5.125, 3.4375, 1.75, 4.0, 2.875, 4.5625, 3.4375, 5.125, 0.625, 2.875,
+        1.1875,
+      ],
+    ),
+  ],
+  "fuse_shared_weight": [
+    (
+      "y1",
+      [1, 3, 4, 4],
+      [
+        0.3125, -0.6875, 0.0625, 1.625, 1.1875, 1.5625, 1.0625, 3.75, 1.75, 1.75,
+        0.8125, 1.8125, 1.75, 3.625, 3.125, 1.6875, -2.8125, -2.375, -1.15625, -0.34375,
+        -2.1875, -1.125, -1.65625, -1.25, -0.71875, -1.0, -1.59375, -1.375, -1.0,
+        -1.59375, -1.09375, -2.15625, -0.75, 1.75, 1.5, -1.375, 2.5, 2.375, 5.375,
+        3.5, 2.625, 1.25, 2.25, -1.5, 1.875, 1.5, 4.0, 3.0,
+      ],
+    ),
+    (
+      "y2",
+      [1, 3, 4, 4],
+      [
+        2.375, 4.375, 2.875, -0.25, 0.625, -0.125, 0.875, -4.5, -0.5, -0.5, 1.375,
+        -0.625, -0.5, -4.25, -3.25, -0.375, 6.0, 4.25, -0.625, -3.875, 3.5, -0.75,
+        1.375, -0.25, -2.375, -1.25, 1.125, 0.25, -1.25, 1.125, -0.875, 3.375, -1.0,
+        1.5, 1.25, -1.625, 2.25, 2.125, 5.125, 3.25, 2.375, 1.0, 2.0, -1.75, 1.625,
+        1.25, 3.75, 2.75,
+      ],
+    ),
+  ],
+}

@@ -2,9 +2,19 @@
 
 ///|
 /// Row-major C[m x n] += A[m x k] * B[k x n] where each matrix starts at the
-/// given offset and rows are contiguous. Loop order i-k-j keeps the inner
-/// loop streaming over contiguous rows of B and C; the k dimension is
-/// blocked so a panel of B stays in cache.
+/// given offset and rows are contiguous.
+///
+/// Loop order i-k-j keeps the inner loop streaming over contiguous rows of B
+/// and C, and the k dimension is blocked so a panel of B stays in cache.
+/// Rows of C are processed four at a time, so each element of B loaded in the
+/// inner loop is used four times. Every element of C still accumulates its
+/// products in increasing p, exactly as a plain triple loop does, so the
+/// result is bit-for-bit the same as the straightforward implementation
+/// (`sgemm_reference` in the tests).
+///
+/// The bounds of all three matrices are checked once up front; the loops
+/// then use unchecked accesses, which lets the C compiler vectorize the
+/// inner loop on native and removes per-element checks on wasm-gc and js.
 pub fn sgemm_acc(
   m : Int32,
   n : Int32,
@@ -16,20 +26,59 @@ pub fn sgemm_acc(
   c : FixedArray[Float],
   c_off : Int32,
 ) -> Unit {
+  if m <= 0 || n <= 0 || k <= 0 {
+    return
+  }
+  if a_off < 0 ||
+    b_off < 0 ||
+    c_off < 0 ||
+    a_off + m * k > a.length() ||
+    b_off + k * n > b.length() ||
+    c_off + m * n > c.length() {
+    abort("sgemm_acc: matrix out of bounds")
+  }
   let kb = 128
   let mut k0 = 0
   while k0 < k {
     let k1 = if k0 + kb < k { k0 + kb } else { k }
-    for i in 0..<m {
+    let mut i = 0
+    while i + 4 <= m {
+      let c0 = c_off + i * n
+      let c1 = c0 + n
+      let c2 = c1 + n
+      let c3 = c2 + n
+      let a0 = a_off + i * k
+      for p in k0..<k1 {
+        let v0 = a.unsafe_get(a0 + p)
+        let v1 = a.unsafe_get(a0 + k + p)
+        let v2 = a.unsafe_get(a0 + 2 * k + p)
+        let v3 = a.unsafe_get(a0 + 3 * k + p)
+        let brow = b_off + p * n
+        for j in 0..<n {
+          let bv = b.unsafe_get(brow + j)
+          c.unsafe_set(c0 + j, c.unsafe_get(c0 + j) + v0 * bv)
+          c.unsafe_set(c1 + j, c.unsafe_get(c1 + j) + v1 * bv)
+          c.unsafe_set(c2 + j, c.unsafe_get(c2 + j) + v2 * bv)
+          c.unsafe_set(c3 + j, c.unsafe_get(c3 + j) + v3 * bv)
+        }
+      }
+      i += 4
+    }
+    // remaining 0-3 rows
+    while i < m {
       let crow = c_off + i * n
       let arow = a_off + i * k
       for p in k0..<k1 {
-        let av = a[arow + p]
+        let av = a.unsafe_get(arow + p)
         let brow = b_off + p * n
         for j in 0..<n {
-          c[crow + j] = c[crow + j] + av * b[brow + j]
+          c.unsafe_set(
+            crow + j,
+            c.unsafe_get(crow + j) + av * b.unsafe_get(brow + j),
+          )
         }
       }
+      i += 1
     }
     k0 = k1
   }

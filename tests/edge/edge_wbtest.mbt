@@ -242,3 +242,53 @@ test "error messages quoted in the README" {
     content="invalid input: input 'Input3' dimension 2 must be 28, got 27 (shape [1,1,27,28])",
   )
 }
+
+///|
+test "Conv + BatchNormalization folding matches onnxruntime" {
+  // fuse_*: folded at load; nofuse_*: the pattern is present but folding
+  // would change what the graph exposes, so the nodes run separately
+  for
+    name in [
+      "fuse_conv_bn", "fuse_conv_bn_opset7", "nofuse_conv_read_twice", "nofuse_conv_is_output",
+      "fuse_shared_weight",
+    ] {
+    let (shape, vals) = fusion_inputs[name]
+    let x = @tensor.Tensor::f32(shape, vals.map(Float::from_double))
+    let outs = @runtime.Session::from_bytes(model_bytes(name)).run([("x", x)])
+    let expected = fusion_expected[name]
+    assert_eq(outs.length(), expected.length(), msg=name)
+    for i, e in expected {
+      let (oname, oshape, ovals) = e
+      let (got_name, got) = outs[i]
+      assert_eq(got_name, oname, msg=name)
+      assert_eq(
+        Array::from_fixed_array(got.shape()),
+        oshape,
+        msg="\{name} \{oname}",
+      )
+      let g = got.to_f32_array()
+      for j, v in ovals {
+        // all values are exact in float32 (see gen_edge_fixtures.py)
+        assert_eq(g[j].to_double(), v, msg="\{name} \{oname}[\{j}]")
+      }
+    }
+  }
+}
+
+///|
+test "training-mode BatchNormalization after Conv is still rejected" {
+  expect_load_error("conv_bn_training", ["bn_train", "training_mode=1"])
+}
+
+///|
+test "a folded BatchNormalization is still listed among the operators" {
+  let ops = @runtime.Session::from_bytes(model_bytes("fuse_conv_bn")).operators()
+  assert_true(
+    ops.iter().any(fn(o) { o.has_prefix("BatchNormalization-") }),
+    msg=ops.join(" "),
+  )
+  assert_true(
+    ops.iter().any(fn(o) { o.has_prefix("Conv-") }),
+    msg=ops.join(" "),
+  )
+}

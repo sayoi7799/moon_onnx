@@ -28,6 +28,27 @@ All notable changes to moon_onnx. The format follows
   error on 1,792 runnable tests. Not part of the published package.
 - `scripts/fetch_test_data.py --all` downloads every node test (for the
   comparison), and retries transient download errors.
+- Conv + BatchNormalization pairs are folded into the Conv weights when a
+  model is loaded, when it is safe: the Conv output is read only by the
+  BatchNormalization, every weight is a float32 initializer, and the
+  BatchNormalization is in inference form. Other cases run unchanged and keep
+  their own validation. This changes the last bits of ResNet-18's output (max
+  error against onnxruntime 1.1e-5 → 1.5e-5, same top-5).
+- The browser demo shows, for every inference, its time, the average of the
+  last 10 runs and the fastest run, plus a button that runs the current image
+  10 more times.
+- `docs/bugs-found.md`: real bugs found during development.
+
+### Changed
+- Faster kernels with bit-for-bit identical results: GEMM with one bounds
+  check per call and four output rows per pass, depthwise convolution,
+  2-D MaxPool/AveragePool and im2col without bounds tests inside the image,
+  one reused im2col buffer, plain loops for Relu and Clip. Single thread,
+  release, ResNet-18: native 1,073 → 394 ms, wasm-gc 904 → 536 ms, js
+  2,857 → 1,217 ms; SqueezeNet and MobileNetV2 are 1.5–2.6× faster. Each
+  kernel has a white-box test that compares it bit for bit with the old loop.
+- Constants that no step reads (such as the original weights of a folded
+  Conv + BatchNormalization) are no longer kept in memory.
 
 ## [0.1.1] - 2026-12-08
 

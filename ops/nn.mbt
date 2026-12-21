@@ -291,7 +291,7 @@ fn conv_f32(
     let col = if is_pointwise {
       FixedArray::make(0, (0.0 : Float))
     } else {
-      FixedArray::make(cg * ksz * out_hw, (0.0 : Float))
+      im2col_scratch(cg * ksz * out_hw)
     }
     for img in 0..<n {
       for g in 0..<group {
@@ -355,6 +355,20 @@ fn conv_f32(
 }
 
 ///|
+/// One im2col buffer shared by all Conv calls, grown on demand. im2col
+/// overwrites every element it hands to sgemm, so stale contents never leak
+/// into a result. The runtime is single-threaded on every backend.
+let im2col_buf : Ref[FixedArray[Float]] = Ref([])
+
+///|
+fn im2col_scratch(len : Int32) -> FixedArray[Float] {
+  if im2col_buf.val.length() < len {
+    im2col_buf.val = FixedArray::make(len, 0.0)
+  }
+  im2col_buf.val
+}
+
+///|
 /// col[(ci*kh + ki)*kw + kj, oh*ow_n + ow] = x[ci, oh*s0 - p0 + ki*d0, ow*s1 - p1 + kj*d1]
 fn im2col_2d(
   x : FixedArray[Float],
@@ -374,28 +388,48 @@ fn im2col_2d(
   let ow = out_sp[1]
   let kh = kernel[0]
   let kw = kernel[1]
+  let sy = strides[0]
+  let sx = strides[1]
+  if x_off + channels * ih * iw > x.length() ||
+    channels * kh * kw * oh * ow > col.length() {
+    abort("im2col_2d: buffers too small")
+  }
   let mut row = 0
   for ci in 0..<channels {
     let cbase = x_off + ci * ih * iw
     for ki in 0..<kh {
       for kj in 0..<kw {
         let rbase = row * oh * ow
+        // output columns xo whose input column ix = xo * sx - pb + kj * d
+        // lies inside [0, iw); everything else is zero padding
+        let shift = kj * dil[1] - pb[1]
+        let lo = if shift >= 0 { 0 } else { (-shift + sx - 1) / sx }
+        let last = iw - 1 - shift
+        let hi = if last < 0 { -1 } else { last / sx }
+        let hi = if hi > ow - 1 { ow - 1 } else { hi }
         for y in 0..<oh {
-          let iy = y * strides[0] - pb[0] + ki * dil[0]
+          let iy = y * sy - pb[0] + ki * dil[0]
           let obase = rbase + y * ow
-          if iy < 0 || iy >= ih {
+          if iy < 0 || iy >= ih || lo > hi {
             for xo in 0..<ow {
-              col[obase + xo] = 0.0
+              col.unsafe_set(obase + xo, 0.0)
             }
           } else {
-            let ibase = cbase + iy * iw
-            for xo in 0..<ow {
-              let ix = xo * strides[1] - pb[1] + kj * dil[1]
-              col[obase + xo] = if ix < 0 || ix >= iw {
-                0.0
-              } else {
-                x[ibase + ix]
+            let ibase = cbase + iy * iw + shift
+            for xo in 0..<lo {
+              col.unsafe_set(obase + xo, 0.0)
+            }
+            if sx == 1 {
+              for xo in lo..<=hi {
+                col.unsafe_set(obase + xo, x.unsafe_get(ibase + xo))
               }
+            } else {
+              for xo in lo..<=hi {
+                col.unsafe_set(obase + xo, x.unsafe_get(ibase + xo * sx))
+              }
+            }
+            for xo in (hi + 1)..<ow {
+              col.unsafe_set(obase + xo, 0.0)
             }
           }
         }
@@ -478,26 +512,86 @@ fn conv2d_depthwise(
   let ow = out_sp[1]
   let kh = kernel[0]
   let kw = kernel[1]
+  let sy = strides[0]
+  let sx = strides[1]
+  let dy = dil[0]
+  let dx = dil[1]
+  // Output range whose whole window lies inside the input (no padding taps):
+  // o * s - p >= 0 and o * s - p + (k - 1) * d <= size - 1.
+  let interior = fn(
+    size : Int32,
+    out : Int32,
+    s : Int32,
+    p : Int32,
+    k : Int32,
+    d : Int32,
+  ) {
+    let lo = (p + s - 1) / s
+    let last = size - 1 - (k - 1) * d + p
+    let hi = if last < 0 { -1 } else { last / s }
+    let hi = if hi > out - 1 { out - 1 } else { hi }
+    (lo, hi)
+  }
+  let (oy_lo, oy_hi) = interior(ih, oh, sy, pb[0], kh, dy)
+  let (ox_lo, ox_hi) = interior(iw, ow, sx, pb[1], kw, dx)
+  if n * c * ih * iw > x.length() ||
+    n * c * oh * ow > y.length() ||
+    c * kh * kw > w.length() {
+    abort("conv2d_depthwise: buffers too small")
+  }
   for img in 0..<n {
     for ch in 0..<c {
       let xb = (img * c + ch) * ih * iw
       let yb = (img * c + ch) * oh * ow
       let wb = ch * kh * kw
-      for oy in 0..<oh {
-        for ox in 0..<ow {
-          let mut acc : Float = 0.0
-          for ki in 0..<kh {
-            let iy = oy * strides[0] - pb[0] + ki * dil[0]
-            if iy >= 0 && iy < ih {
-              for kj in 0..<kw {
-                let ix = ox * strides[1] - pb[1] + kj * dil[1]
-                if ix >= 0 && ix < iw {
-                  acc = acc + w[wb + ki * kw + kj] * x[xb + iy * iw + ix]
-                }
+      // Border pixel: some taps may fall into the padding.
+      let border = fn(oy : Int32, ox : Int32) {
+        let mut acc : Float = 0.0
+        for ki in 0..<kh {
+          let iy = oy * sy - pb[0] + ki * dy
+          if iy >= 0 && iy < ih {
+            for kj in 0..<kw {
+              let ix = ox * sx - pb[1] + kj * dx
+              if ix >= 0 && ix < iw {
+                acc = acc + w[wb + ki * kw + kj] * x[xb + iy * iw + ix]
               }
             }
           }
-          y[yb + oy * ow + ox] = acc
+        }
+        y[yb + oy * ow + ox] = acc
+      }
+      for oy in 0..<oh {
+        if oy < oy_lo || oy > oy_hi || ox_lo > ox_hi {
+          for ox in 0..<ow {
+            border(oy, ox)
+          }
+          continue
+        }
+        for ox in 0..<ox_lo {
+          border(oy, ox)
+        }
+        // Interior: every tap is inside the input. Each output starts at 0
+        // and adds the taps in the same (ki, kj) order as `border`, so the
+        // result is bit-identical; looping over ox innermost streams rows.
+        let yrow = yb + oy * ow
+        for ox in ox_lo..<=ox_hi {
+          y.unsafe_set(yrow + ox, 0.0)
+        }
+        for ki in 0..<kh {
+          let xrow = xb + (oy * sy - pb[0] + ki * dy) * iw - pb[1]
+          for kj in 0..<kw {
+            let wv = w.unsafe_get(wb + ki * kw + kj)
+            let xoff = xrow + kj * dx
+            for ox in ox_lo..<=ox_hi {
+              y.unsafe_set(
+                yrow + ox,
+                y.unsafe_get(yrow + ox) + wv * x.unsafe_get(xoff + ox * sx),
+              )
+            }
+          }
+        }
+        for ox in (ox_hi + 1)..<ow {
+          border(oy, ox)
         }
       }
     }
@@ -557,6 +651,7 @@ fn pool(
   mode : String,
   include_pad : Bool,
   col_major : Bool,
+  allow_fast~ : Bool = true,
 ) -> Array[@tensor.Tensor] raise {
   let xs = x.shape()
   let k = win.kernel.length()
@@ -599,88 +694,112 @@ fn pool(
   }
   let yf = FixedArray::make(if is_u8 { 0 } else { total }, (0.0 : Float))
   let yu = FixedArray::make(if is_u8 { total } else { 0 }, b'\x00')
-  for plane in 0..<(n * c) {
-    let xbase = plane * in_hw
-    for o in 0..<out_hw {
-      let mut r = o
-      for d = k - 1; d >= 0; d = d - 1 {
-        opos[d] = r % out_sp[d]
-        r = r / out_sp[d]
-        start[d] = opos[d] * win.strides[d] - pb[d]
-      }
-      let out_i = plane * out_hw + o
-      if mode == "max" {
-        let mut best : Double = @double.neg_infinity
-        let mut best_idx = -1
-        let mut best_cm = -1
-        for kk in 0..<k_n {
-          let mut off = 0
-          let mut cm = 0
-          let mut inside = true
-          for d in 0..<k {
-            let p = start[d] + koff[kk * k + d]
-            if p < 0 || p >= in_sp[d] {
-              inside = false
+  let fast2d = allow_fast &&
+    k == 2 &&
+    !is_u8 &&
+    pb[0] >= 0 &&
+    pb[1] >= 0 &&
+    pe[0] >= 0 &&
+    pe[1] >= 0
+  if fast2d {
+    pool2d_f32(
+      xf,
+      yf,
+      indices,
+      n * c,
+      in_sp,
+      out_sp,
+      win,
+      pb,
+      pe,
+      mode == "max",
+      include_pad,
+      col_major,
+    )
+  } else {
+    for plane in 0..<(n * c) {
+      let xbase = plane * in_hw
+      for o in 0..<out_hw {
+        let mut r = o
+        for d = k - 1; d >= 0; d = d - 1 {
+          opos[d] = r % out_sp[d]
+          r = r / out_sp[d]
+          start[d] = opos[d] * win.strides[d] - pb[d]
+        }
+        let out_i = plane * out_hw + o
+        if mode == "max" {
+          let mut best : Double = @double.neg_infinity
+          let mut best_idx = -1
+          let mut best_cm = -1
+          for kk in 0..<k_n {
+            let mut off = 0
+            let mut cm = 0
+            let mut inside = true
+            for d in 0..<k {
+              let p = start[d] + koff[kk * k + d]
+              if p < 0 || p >= in_sp[d] {
+                inside = false
+              }
+              off += p * in_str[d]
+              cm += p * cm_str[d]
             }
-            off += p * in_str[d]
-            cm += p * cm_str[d]
+            if inside {
+              let v = if is_u8 {
+                xu[xbase + off].to_int().to_double()
+              } else {
+                xf[xbase + off].to_double()
+              }
+              if best_idx < 0 || v > best || (v.is_nan() && !best.is_nan()) {
+                best = v
+                best_idx = off
+                best_cm = cm
+              }
+            }
           }
-          if inside {
-            let v = if is_u8 {
-              xu[xbase + off].to_int().to_double()
+          if is_u8 {
+            yu[out_i] = if best_idx < 0 {
+              b'\x00'
             } else {
-              xf[xbase + off].to_double()
+              best.to_int().to_byte()
             }
-            if best_idx < 0 || v > best || (v.is_nan() && !best.is_nan()) {
-              best = v
-              best_idx = off
-              best_cm = cm
-            }
-          }
-        }
-        if is_u8 {
-          yu[out_i] = if best_idx < 0 {
-            b'\x00'
           } else {
-            best.to_int().to_byte()
+            yf[out_i] = if best_idx < 0 {
+              @float.neg_infinity
+            } else {
+              Float::from_double(best)
+            }
           }
+          let flat = if col_major { best_cm } else { best_idx }
+          indices[out_i] = (plane * in_hw + flat).to_int64()
         } else {
-          yf[out_i] = if best_idx < 0 {
-            @float.neg_infinity
+          let mut sum = 0.0
+          let mut count = 0
+          for kk in 0..<k_n {
+            let mut off = 0
+            let mut inside = true
+            let mut in_padded = true
+            for d in 0..<k {
+              let p = start[d] + koff[kk * k + d]
+              if p < 0 || p >= in_sp[d] {
+                inside = false
+              }
+              if p < -pb[d] || p >= in_sp[d] + pe[d] {
+                in_padded = false
+              }
+              off += p * in_str[d]
+            }
+            if inside {
+              sum = sum + xf[xbase + off].to_double()
+              count += 1
+            } else if include_pad && in_padded {
+              count += 1
+            }
+          }
+          yf[out_i] = if count == 0 {
+            @float.not_a_number
           } else {
-            Float::from_double(best)
+            Float::from_double(sum / count.to_double())
           }
-        }
-        let flat = if col_major { best_cm } else { best_idx }
-        indices[out_i] = (plane * in_hw + flat).to_int64()
-      } else {
-        let mut sum = 0.0
-        let mut count = 0
-        for kk in 0..<k_n {
-          let mut off = 0
-          let mut inside = true
-          let mut in_padded = true
-          for d in 0..<k {
-            let p = start[d] + koff[kk * k + d]
-            if p < 0 || p >= in_sp[d] {
-              inside = false
-            }
-            if p < -pb[d] || p >= in_sp[d] + pe[d] {
-              in_padded = false
-            }
-            off += p * in_str[d]
-          }
-          if inside {
-            sum = sum + xf[xbase + off].to_double()
-            count += 1
-          } else if include_pad && in_padded {
-            count += 1
-          }
-        }
-        yf[out_i] = if count == 0 {
-          @float.not_a_number
-        } else {
-          Float::from_double(sum / count.to_double())
         }
       }
     }
@@ -700,6 +819,165 @@ fn pool(
     [y, tensor_new(out_shape, I64(indices))]
   } else {
     [y]
+  }
+}
+
+///|
+/// Valid tap range of one spatial dimension for every output position:
+/// taps t in [lo, hi] read inside the input, and `padded` counts the taps
+/// that fall inside the input or its explicit padding (for count_include_pad).
+fn pool_tap_ranges(
+  size : Int32,
+  out : Int32,
+  kernel : Int32,
+  stride : Int32,
+  dil : Int32,
+  pad_begin : Int32,
+  pad_end : Int32,
+) -> (FixedArray[Int32], FixedArray[Int32], FixedArray[Int32]) {
+  let lo = FixedArray::make(out, 0)
+  let hi = FixedArray::make(out, -1)
+  let padded = FixedArray::make(out, 0)
+  for o in 0..<out {
+    let st = o * stride - pad_begin
+    let mut first = -1
+    let mut last = -1
+    let mut cnt = 0
+    for t in 0..<kernel {
+      let p = st + t * dil
+      if p >= 0 && p < size {
+        if first < 0 {
+          first = t
+        }
+        last = t
+      }
+      if p >= -pad_begin && p < size + pad_end {
+        cnt += 1
+      }
+    }
+    if first >= 0 {
+      lo[o] = first
+      hi[o] = last
+    }
+    padded[o] = cnt
+  }
+  (lo, hi, padded)
+}
+
+///|
+/// 2-D float MaxPool / AveragePool. Same results as the generic N-d loop in
+/// `pool`: taps are visited in the same row-major order, out-of-input taps are
+/// skipped (they never contribute there either), MaxPool keeps the first
+/// maximum and lets the first NaN win, and AveragePool sums in Double in the
+/// same order and divides by the same count. Only the per-tap index
+/// arithmetic and bounds tests are hoisted out of the loops.
+fn pool2d_f32(
+  xf : FixedArray[Float],
+  yf : FixedArray[Float],
+  indices : FixedArray[Int64],
+  planes : Int32,
+  in_sp : FixedArray[Int32],
+  out_sp : FixedArray[Int32],
+  win : Window,
+  pb : FixedArray[Int32],
+  pe : FixedArray[Int32],
+  is_max : Bool,
+  include_pad : Bool,
+  col_major : Bool,
+) -> Unit {
+  let ih = in_sp[0]
+  let iw = in_sp[1]
+  let oh = out_sp[0]
+  let ow = out_sp[1]
+  let sy = win.strides[0]
+  let sx = win.strides[1]
+  let dy = win.dilations[0]
+  let dx = win.dilations[1]
+  let (ylo, yhi, ypad) = pool_tap_ranges(
+    ih,
+    oh,
+    win.kernel[0],
+    sy,
+    dy,
+    pb[0],
+    pe[0],
+  )
+  let (xlo, xhi, xpad) = pool_tap_ranges(
+    iw,
+    ow,
+    win.kernel[1],
+    sx,
+    dx,
+    pb[1],
+    pe[1],
+  )
+  if planes * ih * iw > xf.length() ||
+    planes * oh * ow > yf.length() ||
+    (is_max && planes * oh * ow > indices.length()) {
+    abort("pool2d_f32: buffers too small")
+  }
+  for plane in 0..<planes {
+    let xbase = plane * ih * iw
+    let ybase = plane * oh * ow
+    for oy in 0..<oh {
+      let y0 = oy * sy - pb[0]
+      let ky0 = ylo[oy]
+      let ky1 = yhi[oy]
+      for ox in 0..<ow {
+        let x0 = ox * sx - pb[1]
+        let kx0 = xlo[ox]
+        let kx1 = xhi[ox]
+        let out_i = ybase + oy * ow + ox
+        if is_max {
+          let mut best : Float = @float.neg_infinity
+          let mut best_y = -1
+          let mut best_x = -1
+          for ky in ky0..<=ky1 {
+            let iy = y0 + ky * dy
+            let row = xbase + iy * iw
+            for kx in kx0..<=kx1 {
+              let ix = x0 + kx * dx
+              let v = xf.unsafe_get(row + ix)
+              if best_y < 0 || v > best || (v.is_nan() && !best.is_nan()) {
+                best = v
+                best_y = iy
+                best_x = ix
+              }
+            }
+          }
+          yf.unsafe_set(out_i, best)
+          let flat = if best_y < 0 {
+            -1
+          } else if col_major {
+            best_y + best_x * ih
+          } else {
+            best_y * iw + best_x
+          }
+          indices.unsafe_set(out_i, (plane * ih * iw + flat).to_int64())
+        } else {
+          let mut sum = 0.0
+          for ky in ky0..<=ky1 {
+            let row = xbase + (y0 + ky * dy) * iw
+            for kx in kx0..<=kx1 {
+              sum = sum + xf.unsafe_get(row + x0 + kx * dx).to_double()
+            }
+          }
+          let count = if include_pad {
+            ypad[oy] * xpad[ox]
+          } else {
+            (ky1 - ky0 + 1) * (kx1 - kx0 + 1)
+          }
+          yf.unsafe_set(
+            out_i,
+            if count == 0 {
+              @float.not_a_number
+            } else {
+              Float::from_double(sum / count.to_double())
+            },
+          )
+        }
+      }
+    }
   }
 }
 

@@ -61,6 +61,7 @@
   .result .track { grid-column: 1 / -1; height: 6px; background: var(--accent-soft); border-radius: 3px; }
   .result .fill { height: 100%; background: var(--bar); border-radius: 3px; }
   .result.top .name { font-weight: 600; }
+  .times { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; margin-top: 4px; }
   .big { font-size: 56px; font-weight: 700; line-height: 1; margin: 4px 0 10px; font-variant-numeric: tabular-nums; }
   .meta { font-size: 12px; color: var(--muted); margin-top: 10px; }
   .error { color: var(--error); font-size: 13px; white-space: pre-wrap; }
@@ -91,6 +92,7 @@
           <div class="big" id="digit" aria-live="polite">–</div>
           <div id="digit-results"></div>
           <div class="meta" id="digit-meta"></div>
+          <div class="times" id="digit-times"></div>
         </div>
       </div>
     </section>
@@ -104,11 +106,13 @@
           <div class="samples" id="samples"></div>
           <div class="row">
             <label class="file">上传图片<input type="file" id="file" accept="image/*"></label>
+            <button id="bench" disabled>连续运行 10 次</button>
           </div>
         </div>
         <div class="results">
           <div id="image-results"></div>
           <div class="meta" id="image-meta"></div>
+          <div class="times" id="image-times"></div>
         </div>
       </div>
     </section>
@@ -272,10 +276,26 @@ function recognizeDigit() {
     const top = topK(scores, 3);
     $("digit").textContent = top[0];
     renderBars($("digit-results"), top.map((k) => ({ label: `数字 ${k}`, p: probs[k] })));
-    $("digit-meta").textContent = `推理 ${ms.toFixed(1)} ms`;
+    recordTime("digit", ms, 1);
   } catch (e) {
     showError($("digit-results"), e);
   }
+}
+
+// ---------------------------------------------------------------- timing
+// Every inference is timed with performance.now() around rt.run(); the
+// panel shows this run, the average of the last 10 and the fastest so far.
+const runTimes = { digit: [], image: [] };
+function recordTime(key, ms, digits) {
+  const all = runTimes[key];
+  all.push(ms);
+  const recent = all.slice(-10);
+  const avg = recent.reduce((a, b) => a + b, 0) / recent.length;
+  const best = Math.min(...all);
+  $(`${key}-meta`).textContent =
+    `本次推理 ${ms.toFixed(digits)} ms · 第 ${all.length} 次 · ` +
+    `最近 ${recent.length} 次平均 ${avg.toFixed(digits)} ms · 最快 ${best.toFixed(digits)} ms（单线程，wasm-gc）`;
+  $(`${key}-times`).textContent = "最近耗时（ms）：" + recent.map((v) => v.toFixed(digits)).join(" · ");
 }
 
 // ---------------------------------------------------------------- images
@@ -304,6 +324,8 @@ function classifyUrl(url) {
   preview.src = url;
 }
 
+let lastImageInput = null;
+
 function classifyImage(img) {
   if (!squeeze) return;
   // resize the short side to 256, centre-crop 224x224, ImageNet normalization
@@ -321,22 +343,47 @@ function classifyImage(img) {
   for (let i = 0; i < hw; i++) {
     for (let k = 0; k < 3; k++) input[k * hw + i] = (px[i * 4 + k] / 255 - MEAN[k]) / STD[k];
   }
+  lastImageInput = input;
   $("image-meta").textContent = "计算中…";
   // let the browser paint the preview before the (blocking) inference
-  setTimeout(() => {
-    try {
-      const t = performance.now();
-      const scores = rt.run(squeeze, input, [1, 3, 224, 224]);
-      const ms = performance.now() - t;
-      const probs = softmax(scores);
-      const top = topK(scores, 5);
-      renderBars($("image-results"), top.map((k) => ({ label: `${labels[k] ?? "class " + k}（${k}）`, p: probs[k] })));
-      $("image-meta").textContent = `推理 ${ms.toFixed(0)} ms（单线程，纯 MoonBit）`;
-    } catch (e) {
-      showError($("image-results"), e);
-    }
-  }, 30);
+  setTimeout(() => runImage(input), 30);
 }
+
+function runImage(input) {
+  try {
+    const t = performance.now();
+    const scores = rt.run(squeeze, input, [1, 3, 224, 224]);
+    const ms = performance.now() - t;
+    const probs = softmax(scores);
+    const top = topK(scores, 5);
+    renderBars($("image-results"), top.map((k) => ({ label: `${labels[k] ?? "class " + k}（${k}）`, p: probs[k] })));
+    recordTime("image", ms, 0);
+    $("bench").disabled = false;
+    return true;
+  } catch (e) {
+    showError($("image-results"), e);
+    return false;
+  }
+}
+
+// run the current image 10 more times, yielding between runs so the page
+// can repaint the timings
+$("bench").addEventListener("click", () => {
+  if (!lastImageInput) return;
+  const btn = $("bench");
+  btn.disabled = true;
+  let left = 10;
+  const step = () => {
+    if (left-- > 0 && runImage(lastImageInput)) {
+      btn.textContent = `运行中…（还剩 ${left} 次）`;
+      setTimeout(step, 0);
+    } else {
+      btn.textContent = "连续运行 10 次";
+      btn.disabled = false;
+    }
+  };
+  setTimeout(step, 0);
+});
 
 init().catch((e) => {
   status.innerHTML = "";

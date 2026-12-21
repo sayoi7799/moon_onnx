@@ -14,6 +14,26 @@ fn map_f32(a : FixedArray[Float], f : (Float) -> Float) -> FixedArray[Float] {
 }
 
 ///|
+/// y = min(max(x, lo), hi) written as `if v < lo { lo } else { v }` then
+/// `if v1 > hi { hi } else { v1 }`, so NaN passes through. Relu is
+/// clamp_f32(a, 0, +inf): `v < 0 ? 0 : v` gives the same value for every
+/// input, including -0.0 and NaN. A plain loop instead of map_f32's closure
+/// call per element.
+fn clamp_f32(
+  a : FixedArray[Float],
+  lo : Float,
+  hi : Float,
+) -> FixedArray[Float] {
+  let out = FixedArray::make(a.length(), (0.0 : Float))
+  for i in 0..<a.length() {
+    let v = a.unsafe_get(i)
+    let v1 = if v < lo { lo } else { v }
+    out.unsafe_set(i, if v1 > hi { hi } else { v1 })
+  }
+  out
+}
+
+///|
 fn map_f64(
   a : FixedArray[Double],
   f : (Double) -> Double,
@@ -87,10 +107,7 @@ fn prepare_unary(info : NodeInfo) -> Kernel raise {
     let x = arg(inputs, 0)
     let y = match (op, x.data()) {
       ("Relu", F32(a)) =>
-        tensor_new(
-          x.shape(),
-          F32(map_f32(a, fn(v) { if v < 0.0 { 0.0 } else { v } })),
-        )
+        tensor_new(x.shape(), F32(clamp_f32(a, 0.0, @float.infinity)))
       ("Relu", F64(a)) =>
         tensor_new(
           x.shape(),
@@ -207,16 +224,7 @@ fn prepare_clip(info : NodeInfo) -> Kernel raise {
           Some(v) => Float::from_double(v)
           None => @float.infinity
         }
-        F32(
-          map_f32(a, fn(v) {
-            let v1 = if v < l { l } else { v }
-            if v1 > h {
-              h
-            } else {
-              v1
-            }
-          }),
-        )
+        F32(clamp_f32(a, l, h))
       }
       F64(a) => {
         let l = lo.unwrap_or(@double.neg_infinity)
