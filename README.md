@@ -566,9 +566,9 @@ Summary:
 | `mobilenetv2-12.onnx`, `resnet18-v1-7.onnx` (ONNX Model Zoo) | not distributed (downloaded for tests) | Apache-2.0 |
 | `web/synset.txt` (ONNX Model Zoo) | repo, website | Apache-2.0 |
 | scikit-image sample photos (resized) | repo `web/samples/`, `testdata/images/`, `examples/`; website | public domain / CC0 (scikit-image `LICENSE.txt` also included) |
-| BERT uncased `vocab.txt` (all-MiniLM-L6-v2 / bert-base-uncased) | repo `testdata/text/`; tokens in `tests/text/fixtures_wbtest.mbt` | Apache-2.0 |
+| BERT uncased `vocab.txt` (all-MiniLM-L6-v2 / bert-base-uncased) | repo `testdata/text/`; tokens in `tests/text/fixtures_wbtest.mbt`; website | Apache-2.0 |
 | tokenizer character tables `text/unicode_tables.mbt` (generated from Hugging Face tokenizers, Unicode data) | repo, package | Unicode License v3: `LICENSES/Unicode-License-v3.txt` |
-| `all-MiniLM-L6-v2.onnx` (sentence-transformers) | not distributed (downloaded for tests) | Apache-2.0; base model MIT, Copyright (c) Microsoft Corporation: `LICENSES/MIT-Microsoft-unilm.txt` |
+| `all-MiniLM-L6-v2.onnx` (sentence-transformers) | website only | Apache-2.0; base model MIT, Copyright (c) Microsoft Corporation: `LICENSES/MIT-Microsoft-unilm.txt` |
 
 The copies carry their notices: `testdata/models/NOTICE.md`, the header
 comment of each generated fixture file, `THIRD_PARTY_NOTICES.md` and

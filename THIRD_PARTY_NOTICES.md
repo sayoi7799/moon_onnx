@@ -170,6 +170,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 | 副本 | 形式 | 仓库 | 发布包 | 网站 |
 |---|---|:-:|:-:|:-:|
 | `testdata/text/vocab.txt` | 原文件 | ✓ | — | — |
+| 网站 `models/vocab.txt` | 原文件，由 `scripts/build_web.sh` 从 `testdata/text/` 复制，供语义搜索演示使用 | — | — | ✓ |
 | `tests/text/fixtures_wbtest.mbt` | `scripts/gen_tokenizer_fixtures.py` 生成：439 个输入（本项目编写的句子和随机字符串）经 Hugging Face tokenizers 分词后的 token 和 id，token 取自该词表 | ✓ | — | — |
 | `text/unicode_tables.mbt` | `scripts/gen_text_tables.py` 生成：对每个 Unicode 码位调用 tokenizers 的 BertNormalizer / BertPreTokenizer 得到的分类和映射（删除、变空格、CJK 两侧加空格、小写和去重音后的字符、标点） | ✓ | ✓ | — |
 
@@ -191,7 +192,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 **是什么**：sentence-transformers 的句子向量模型 all-MiniLM-L6-v2 的 ONNX 版本（PyTorch 2.5 导出，opset 14，float32，90405214 字节），输出每个 token 的 384 维向量。
 
-**分发位置**：不在仓库里，也不在发布包里。CI 和本地由 `scripts/fetch_models.py` 下载到 `.cache/models/all-MiniLM-L6-v2.onnx`（同时下载 `tokenizer.json`，只供 `scripts/gen_tokenizer_fixtures.py` 使用）。
+**分发位置**：不在仓库里，也不在发布包里。网站 `models/all-MiniLM-L6-v2.onnx`（原文件，语义搜索演示在打开标签页时下载），由 `scripts/build_web.sh` 从 `.cache/models/` 复制。CI 和本地由 `scripts/fetch_models.py` 下载到 `.cache/models/all-MiniLM-L6-v2.onnx`（同时下载 `tokenizer.json`，只供测试数据生成脚本使用，不分发）。网站页面底部注明了模型来源和许可证，`LICENSES/Apache-2.0.txt` 和 `LICENSES/MIT-Microsoft-unilm.txt` 随网站分发。
 
 **上游**：
 

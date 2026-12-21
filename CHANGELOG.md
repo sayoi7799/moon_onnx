@@ -7,6 +7,16 @@ All notable changes to moon_onnx. The format follows
 ## [Unreleased]
 
 ### Added
+- Browser demo: a "语义搜索" (semantic search) tab. Pure MoonBit runs a
+  text model locally in the browser; nothing leaves the device. On first
+  open it downloads all-MiniLM-L6-v2 (90 MB) with a progress bar, embeds the
+  40 built-in sentences, then ranks them by cosine similarity for any
+  sentence typed in, showing the top 5, the tokens and the time per query
+  (about 60 ms in Chrome). The wasm module gains `load_vocab` and
+  `embed_text` (tokenizer, model, pooling and normalization all in MoonBit);
+  `web/moon_onnx.js` exposes them as `loadVocab` and `embed`. The smoke test
+  embeds the corpus and a query and checks every embedding and the ranking
+  against onnxruntime.
 - Whole-model test for the sentence-embedding model all-MiniLM-L6-v2
   (`scripts/gen_text_model_tests.py`): for 40 corpus sentences and 10
   queries, the text package's token ids equal Hugging Face tokenizers',
