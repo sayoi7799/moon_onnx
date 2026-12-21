@@ -41,7 +41,7 @@ def main():
     cases = {}
     x = vi("x", F, [2, 3])
     y = vi("y", F, [2, 3])
-    cases["unsupported_op"] = model([helper.make_node("Erf", ["x"], ["y"], name="erf_node")], [x], [y])
+    cases["unsupported_op"] = model([helper.make_node("Det", ["x"], ["y"], name="det_node")], [x], [y])
     cases["custom_domain"] = model(
         [helper.make_node("FusedThing", ["x"], ["y"], name="fused", domain="com.example")], [x], [y], domains=["com.example"]
     )
@@ -233,6 +233,17 @@ def main():
         inits=[numpy_helper.from_array(dy([3, 2, 1, 1], -3, 3, 4), "w")] + bn_params("bn", 3, [1.0], 0.0),
     )
 
+    # Erf accuracy over its whole range, including the tails and special
+    # values. Expected values: Python's math.erf (double) rounded to float32.
+    import math
+    erf_x = [float(np.float32(v)) for v in np.linspace(-7.0, 7.0, 141)]
+    erf_x += [0.0, -0.0, 1e-30, -1e-30, 3.4999, 3.5, 3.5001, 5.9999, 6.0, 6.0001, float("inf"), float("-inf"), float("nan")]
+    erf_x = [float(np.float32(v)) for v in erf_x]
+    erf_y = [float(np.float32(math.erf(v))) if not math.isnan(v) else float("nan") for v in erf_x]
+    cases["erf_grid"] = model(
+        [helper.make_node("Erf", ["x"], ["y"], name="erf")], [vi("x", F, [len(erf_x)])], [vi("y", F, [len(erf_x)])]
+    )
+
     body = ["///|\nlet edge_models : Map[String, String] = {\n"]
     for k, v in cases.items():
         body.append(f"  {mbt_string(k)}: {mbt_string(base64.b64encode(v).decode())},\n")
@@ -257,6 +268,19 @@ def main():
         items = ", ".join(f"({mbt_string(o)}, {sh_}, {v_})" for o, sh_, v_ in outs)
         body.append(f"  {mbt_string(k)}: [{items}],\n")
     body.append("}\n")
+    def mbt_double(v):
+        if math.isnan(v):
+            return "@double.not_a_number"
+        if math.isinf(v):
+            return "@double.infinity" if v > 0 else "@double.neg_infinity"
+        return repr(v)
+
+    body.append(
+        "\n///|\n/// Erf inputs and math.erf results rounded to float32\n"
+        "let erf_grid : (Array[Double], Array[Double]) = (\n"
+        f"  [{', '.join(mbt_double(v) for v in erf_x)}],\n"
+        f"  [{', '.join(mbt_double(v) for v in erf_y)}],\n)\n"
+    )
     write_generated(
         os.path.join(ROOT, "tests", "edge", "fixtures_wbtest.mbt"),
         "scripts/gen_edge_fixtures.py",

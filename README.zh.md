@@ -6,9 +6,9 @@
 
 用纯 MoonBit 写的通用 ONNX 推理运行时。它读取标准的 `.onnx` 文件，不依赖任何外部库，同一份代码在 **js**、**wasm-gc**、**native** 三个后端上运行。
 
-- 自带 protobuf 解码器、支持 NumPy 广播的张量、图执行和 46 个算子。
+- 自带 protobuf 解码器、支持 NumPy 广播的张量、图执行和 49 个算子。
 - 能运行真实的图像分类模型：MNIST、SqueezeNet 1.1、MobileNetV2、ResNet-18。三个后端上的输出都与 onnxruntime 在误差范围内一致，前 5 个类别完全相同。
-- 算子覆盖用 ONNX 官方 backend 测试（onnx v1.22.0）衡量：范围内的 **317** 个 node 测试全部通过，范围外的 **118** 个（不支持的数据类型、训练模式等）全部在加载时被正确拒绝，**69** 个官方 pytorch-converted 测试也全部通过。
+- 算子覆盖用 ONNX 官方 backend 测试（onnx v1.22.0）衡量：范围内的 **323** 个 node 测试全部通过，范围外的 **125** 个（不支持的数据类型、训练模式等）全部在加载时被正确拒绝，**69** 个官方 pytorch-converted 测试也全部通过。
 - 任何不支持的内容（算子、算子版本、属性、数据类型）都在**加载模型时**报错，并指出是哪个节点。运行时不会悄悄算出一个错误的结果。
 
 ## 安装
@@ -64,7 +64,7 @@ output 10 scores
 |---|---|---|
 | [HuLunTunTao/moon-ort](https://github.com/HuLunTunTao/moon-ort) | 官方 ONNX Runtime C 库的绑定，只能用在 native | moon_onnx 是纯 MoonBit，不需要外部运行库，能跑在 js、wasm-gc、native 上 |
 | [OJII3/onnxruntime_web](https://github.com/OJII3/onnxruntime_web) | onnxruntime-web 的绑定，只能用在浏览器 | 同上；不用另外带一个 JavaScript 或 WASM 运行时 |
-| [QUHONGYE-gif/modelhub](https://github.com/QUHONGYE-gif/modelhub) | 内含一个纯 MoonBit 的 ONNX 执行器，有 11 个算子（Gemm、MatMul、Add、Relu 等），只能跑小型全连接模型 | 46 个算子，包括卷积、池化、归一化和形状算子；能跑 ResNet-18 这样的卷积网络；按版本处理 opset 1 到 25 的算子语义，并用官方 backend 测试衡量 |
+| [QUHONGYE-gif/modelhub](https://github.com/QUHONGYE-gif/modelhub) | 内含一个纯 MoonBit 的 ONNX 执行器，有 11 个算子（Gemm、MatMul、Add、Relu 等），只能跑小型全连接模型 | 49 个算子，包括卷积、池化、归一化和形状算子；能跑 ResNet-18 这样的卷积网络；按版本处理 opset 1 到 25 的算子语义，并用官方 backend 测试衡量 |
 | soehi/moonlm、majikxu/laya 等 | 针对某一种模型结构手写的推理 | 能读取任何只用到支持范围内算子的 ONNX 文件 |
 | [matrixlt/onnx](https://github.com/matrixlt/moon-onnx) | 同样是纯 MoonBit 的 ONNX 引擎（native、wasm、wasm-gc、js），有 V128 SIMD 内核、图融合，以及把模型编译成 MoonBit 源码的 AOT 编译器。它 GitHub 上的 HEAD（7e8c535）支持的算子（LLM 注意力、量化、Resize、LayerNorm 等）远多于 mooncakes.io 上发布的 0.2.0 | 见下文的实测对比 |
 
@@ -112,7 +112,7 @@ output 10 scores
 - **wasm-gc 和 js。** 跑 ResNet-18 时，moon_onnx 现在在 wasm-gc 上比 matrixlt 的每个后端都快（536 毫秒对 HEAD Simd 的 835 毫秒），在 js 上也更快（1,217 毫秒对 HEAD Scalar 的 1,981 毫秒；它的 Simd 后端超时）。我们在每个后端上都是同样的普通循环，所以 js 上没有超时。
 
 moon_onnx 的后续计划，来自 matrixlt 能算对、我们却拒绝的算子：
-- 常用的视觉和 Transformer 算子：LayerNormalization、Gelu/Erf、Split、Where 及比较/逻辑算子、Resize、ConvTranspose、HardSigmoid/HardSwish、PRelu/Elu/Softplus、Instance/GroupNormalization、ReduceMin/ReduceL2/ReduceProd、ArgMin、TopK、Tile、Range、CumSum、GatherElements/GatherND/ScatterND、DepthToSpace、GlobalMaxPool、Floor/Ceil/Round、CastLike；
+- 常用的视觉和 Transformer 算子：LayerNormalization、Gelu、Split、其余的比较/逻辑算子、Resize、ConvTranspose、HardSigmoid/HardSwish、PRelu/Elu/Softplus、Instance/GroupNormalization、ReduceMin/ReduceL2/ReduceProd、ArgMin、TopK、Tile、Range、CumSum、GatherElements/GatherND/ScatterND、DepthToSpace、GlobalMaxPool、Floor/Ceil/Round、CastLike；
 - int8 张量；
 - 之后再做 LLM 用的注意力、RMSNormalization、RotaryEmbedding。
 
@@ -130,7 +130,7 @@ let outputs = session.run([("data", input)])              // [(名字, Tensor)]�
 错误类型是 `@graph.OnnxError`：`DecodeFailed`（protobuf 格式错误，带字节位置）、`Unsupported` / `InvalidModel`（加载时报错，指出节点）、`InvalidInput`（输入的名字、类型、维数或某一维不对）、`RuntimeFailure`（运行时出错，指出节点）。例如：
 
 ```
-unsupported: node #0 'erf_node' (Erf): operator 'Erf' is not supported
+unsupported: node #0 'det_node' (Det): operator 'Det' is not supported
 unsupported: node #0 'bn' (BatchNormalization-15): BatchNormalization with training_mode=1 is not supported
 invalid input: input 'Input3' dimension 2 must be 28, got 27 (shape [1,1,27,28])
 decode error: protobuf decode error at byte 3 (model.graph): length-delimited field of 9 bytes exceeds remaining 2 bytes
@@ -183,7 +183,8 @@ infer    389.8 ms average over 5 runs, best 372 ms
 | 卷积 / 池化 | Conv (1)：分组、深度可分离、dilation、`auto_pad`、1-D/2-D/3-D · MaxPool (1)：ceil_mode、dilation、Indices 输出 · AveragePool (1)：count_include_pad、ceil_mode · GlobalAveragePool (1) | float32（MaxPool 还支持 uint8） |
 | 归一化 / 激活 | BatchNormalization (6，仅推理) · Relu (6) · LeakyRelu (6) · Clip (6) · Sigmoid (6) · Tanh (6) · Softmax (1) · LogSoftmax (1) · Dropout (7，推理；训练模式只支持 ratio 为 0) | float32/float64；Relu、Clip、Neg 也接受整数 |
 | 线性代数 | Gemm (6) · MatMul (1) | float32 |
-| 逐元素 | Add、Sub、Mul、Div (6，NumPy 广播，含 opset 6 的 `broadcast`/`axis`) · Pow (7) · Sqrt、Exp、Log、Neg、Abs (6) · Min、Max (6) | float32、float64、int32、int64、uint8 |
+| 逐元素 | Add、Sub、Mul、Div (6，NumPy 广播，含 opset 6 的 `broadcast`/`axis`) · Pow (7) · Sqrt、Exp、Log、Neg、Abs (6) · Erf (9，float32/float64) · Min、Max (6) | float32、float64、int32、int64、uint8 |
+| 比较 / 选择 | Equal (7；从 11 起支持浮点和 uint8，NaN 不等于 NaN) · Where (9) | 全部 6 种 MVP 类型（Equal-7：bool、int32、int64）；Equal 输出 bool |
 | 形状 | Reshape (5) · Flatten (1) · Transpose (1) · Concat (4) · Squeeze、Unsqueeze (1) · Slice (1) · Gather (1) · Shape (1) · Cast (6) · Pad (2：constant/reflect/edge/wrap) · Identity (1) · Constant (1) · ConstantOfShape (9) · Expand (8) | 全部 6 种 MVP 类型 |
 | 归约 | ReduceMean、ReduceSum、ReduceMax (1，axes 可以是属性或输入) · ArgMax (1) | 数值类型（ReduceMax 还支持 bool） |
 
@@ -210,6 +211,8 @@ infer    389.8 ms average over 5 runs, best 372 ms
 | Conv | 6 | 6 | 6 | 0 |
 | Div | 10 | 5 | 5 | 5 |
 | Dropout | 12 | 8 | 8 | 4 |
+| Equal | 10 | 3 | 3 | 7 |
+| Erf | 1 | 1 | 1 | 0 |
 | Exp | 2 | 2 | 2 | 0 |
 | Expand | 2 | 2 | 2 | 0 |
 | Flatten | 9 | 9 | 9 | 0 |
@@ -243,7 +246,8 @@ infer    389.8 ms average over 5 runs, best 372 ms
 | Tanh | 2 | 2 | 2 | 0 |
 | Transpose | 7 | 7 | 7 | 0 |
 | Unsqueeze | 7 | 7 | 7 | 0 |
-| **合计** | **435** | **317** | **317** | **118** |
+| Where | 2 | 2 | 2 | 0 |
+| **合计** | **448** | **323** | **323** | **125** |
 
 </details>
 

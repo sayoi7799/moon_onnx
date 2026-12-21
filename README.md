@@ -9,12 +9,12 @@ standard `.onnx` files and has no external dependencies, and the same code
 runs on the **js**, **wasm-gc** and **native** backends.
 
 - Includes its own protobuf decoder, tensors with NumPy broadcasting,
-  graph execution, and 46 operators.
+  graph execution, and 49 operators.
 - Runs real image-classification models: MNIST, SqueezeNet 1.1,
   MobileNetV2 and ResNet-18. On all three backends the outputs agree with
   onnxruntime within tolerance and the top-5 classes are identical.
 - Operator coverage is measured with the official ONNX backend tests
-  (onnx v1.22.0). All **317** in-scope node tests pass, and all **118**
+  (onnx v1.22.0). All **323** in-scope node tests pass, and all **125**
   out-of-scope tests (unsupported dtypes, training mode, and so on) are
   correctly rejected at load time. All **69** official pytorch-converted
   tests pass as well.
@@ -80,7 +80,7 @@ on mooncakes.io.
 |---|---|---|
 | [HuLunTunTao/moon-ort](https://github.com/HuLunTunTao/moon-ort) | Bindings to the official ONNX Runtime C library; native only | moon_onnx is pure MoonBit with no external runtime library, and runs on js, wasm-gc and native |
 | [OJII3/onnxruntime_web](https://github.com/OJII3/onnxruntime_web) | Bindings to onnxruntime-web; browser only | Same as above; no JavaScript or WASM runtime to ship alongside |
-| [QUHONGYE-gif/modelhub](https://github.com/QUHONGYE-gif/modelhub) | Contains a pure-MoonBit ONNX executor with 11 operators (Gemm, MatMul, Add, Relu, ...) for small fully-connected models | 46 operators including convolution, pooling, normalization and shape operators. Runs CNNs such as ResNet-18. Handles operator versions from opset 1 to 25, and is measured against the official backend tests |
+| [QUHONGYE-gif/modelhub](https://github.com/QUHONGYE-gif/modelhub) | Contains a pure-MoonBit ONNX executor with 11 operators (Gemm, MatMul, Add, Relu, ...) for small fully-connected models | 49 operators including convolution, pooling, normalization and shape operators. Runs CNNs such as ResNet-18. Handles operator versions from opset 1 to 25, and is measured against the official backend tests |
 | soehi/moonlm, majikxu/laya, ... | Inference hand-written for one specific model architecture | Reads any ONNX file whose operators are in the supported set |
 | [matrixlt/onnx](https://github.com/matrixlt/moon-onnx) | Also a pure-MoonBit ONNX engine (native, wasm, wasm-gc, js) with V128 SIMD kernels, graph fusions and an AOT compiler that turns a model into MoonBit source. Its GitHub HEAD (7e8c535) covers far more operators (LLM attention, quantization, Resize, LayerNorm, ...) than the 0.2.0 published on mooncakes.io | Measured side by side below |
 
@@ -162,8 +162,8 @@ comparison harness, which uses the published 0.1.1.
 
 Next steps for moon_onnx, from the operators matrixlt runs correctly and we
 reject:
-- common vision and transformer operators: LayerNormalization, Gelu/Erf,
-  Split, Where and the comparison/logical operators, Resize, ConvTranspose,
+- common vision and transformer operators: LayerNormalization, Gelu,
+  Split, the remaining comparison/logical operators, Resize, ConvTranspose,
   HardSigmoid/HardSwish, PRelu/Elu/Softplus, Instance/GroupNormalization,
   ReduceMin/ReduceL2/ReduceProd, ArgMin, TopK, Tile, Range, CumSum,
   GatherElements/GatherND/ScatterND, DepthToSpace, GlobalMaxPool,
@@ -188,7 +188,7 @@ byte offset), `Unsupported` / `InvalidModel` (at load time, naming the node),
 (naming the node), for example:
 
 ```
-unsupported: node #0 'erf_node' (Erf): operator 'Erf' is not supported
+unsupported: node #0 'det_node' (Det): operator 'Det' is not supported
 unsupported: node #0 'bn' (BatchNormalization-15): BatchNormalization with training_mode=1 is not supported
 invalid input: input 'Input3' dimension 2 must be 28, got 27 (shape [1,1,27,28])
 decode error: protobuf decode error at byte 3 (model.graph): length-delimited field of 9 bytes exceeds remaining 2 bytes
@@ -260,7 +260,8 @@ ones listed here use legacy semantics and are rejected at load time.
 | Convolution / pooling | Conv (1): groups, depthwise, dilations, `auto_pad`, 1-D/2-D/3-D · MaxPool (1): ceil_mode, dilations, Indices output · AveragePool (1): count_include_pad, ceil_mode · GlobalAveragePool (1) | float32 (MaxPool also uint8) |
 | Normalization / activation | BatchNormalization (6, inference only) · Relu (6) · LeakyRelu (6) · Clip (6) · Sigmoid (6) · Tanh (6) · Softmax (1) · LogSoftmax (1) · Dropout (7, inference; training mode only with ratio 0) | float32/float64; Relu, Clip and Neg also accept integers |
 | Linear algebra | Gemm (6) · MatMul (1) | float32 |
-| Element-wise | Add, Sub, Mul, Div (6, NumPy broadcasting, including opset-6 `broadcast`/`axis`) · Pow (7) · Sqrt, Exp, Log, Neg, Abs (6) · Min, Max (6) | float32, float64, int32, int64, uint8 |
+| Element-wise | Add, Sub, Mul, Div (6, NumPy broadcasting, including opset-6 `broadcast`/`axis`) · Pow (7) · Sqrt, Exp, Log, Neg, Abs (6) · Erf (9, float32/float64) · Min, Max (6) | float32, float64, int32, int64, uint8 |
+| Comparison / selection | Equal (7; floats and uint8 from 11, NaN ≠ NaN) · Where (9) | all 6 MVP types (Equal-7: bool, int32, int64); output of Equal is bool |
 | Shape | Reshape (5) · Flatten (1) · Transpose (1) · Concat (4) · Squeeze, Unsqueeze (1) · Slice (1) · Gather (1) · Shape (1) · Cast (6) · Pad (2: constant/reflect/edge/wrap) · Identity (1) · Constant (1) · ConstantOfShape (9) · Expand (8) | all 6 MVP types |
 | Reduction | ReduceMean, ReduceSum, ReduceMax (1, axes as attribute or input) · ArgMax (1) | numeric (ReduceMax also bool) |
 
@@ -298,6 +299,8 @@ Results are identical on js, wasm-gc and native.
 | Conv | 6 | 6 | 6 | 0 |
 | Div | 10 | 5 | 5 | 5 |
 | Dropout | 12 | 8 | 8 | 4 |
+| Equal | 10 | 3 | 3 | 7 |
+| Erf | 1 | 1 | 1 | 0 |
 | Exp | 2 | 2 | 2 | 0 |
 | Expand | 2 | 2 | 2 | 0 |
 | Flatten | 9 | 9 | 9 | 0 |
@@ -331,7 +334,8 @@ Results are identical on js, wasm-gc and native.
 | Tanh | 2 | 2 | 2 | 0 |
 | Transpose | 7 | 7 | 7 | 0 |
 | Unsqueeze | 7 | 7 | 7 | 0 |
-| **total** | **435** | **317** | **317** | **118** |
+| Where | 2 | 2 | 2 | 0 |
+| **total** | **448** | **323** | **323** | **125** |
 
 </details>
 

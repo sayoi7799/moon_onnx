@@ -113,7 +113,7 @@ test "corrupted bytes do not crash the loader" {
 
 ///|
 test "unsupported operators, domains, attributes, dtypes and versions" {
-  expect_load_error("unsupported_op", ["unsupported", "'erf_node'", "Erf"])
+  expect_load_error("unsupported_op", ["unsupported", "'det_node'", "Det"])
   expect_load_error("custom_domain", ["'fused'", "domain 'com.example'"])
   expect_load_error("unknown_attribute", ["'relu_bad'", "attribute 'flavour'"])
   expect_load_error("float16_input", ["graph input 'h'", "FLOAT16"])
@@ -224,7 +224,7 @@ test "empty tensors flow through the graph like onnxruntime" {
 test "error messages quoted in the README" {
   inspect(
     load_error("unsupported_op"),
-    content="unsupported: node #0 'erf_node' (Erf): operator 'Erf' is not supported",
+    content="unsupported: node #0 'det_node' (Det): operator 'Det' is not supported",
   )
   inspect(
     load_error("bn_training"),
@@ -291,4 +291,24 @@ test "a folded BatchNormalization is still listed among the operators" {
     ops.iter().any(fn(o) { o.has_prefix("Conv-") }),
     msg=ops.join(" "),
   )
+}
+
+///|
+test "Erf matches math.erf over its whole range" {
+  let (xs, ys) = erf_grid
+  let x = @tensor.Tensor::f32([xs.length()], xs.map(Float::from_double))
+  let out = @runtime.Session::from_bytes(model_bytes("erf_grid")).run([("x", x)])
+  let got = out[0].1.to_f32_array()
+  for i, want in ys {
+    let g = got[i].to_double()
+    if want.is_nan() {
+      assert_true(g.is_nan(), msg="erf(\{xs[i]}) = \{g}")
+    } else {
+      // within one float32 ulp near 1 (6e-8) and 1e-6 relative elsewhere
+      assert_true(
+        (g - want).abs() <= 6.0e-8 + 1.0e-6 * want.abs(),
+        msg="erf(\{xs[i]}) = \{g}, expected \{want}",
+      )
+    }
+  }
 }

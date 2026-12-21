@@ -25,7 +25,8 @@ OPS = (
     "Add Sub Mul Div Pow Sqrt Exp Log Neg Abs Min Max "
     "Reshape Flatten Transpose Concat Squeeze Unsqueeze Slice Gather Shape Cast Pad "
     "Identity Constant ConstantOfShape Expand "
-    "ReduceMean ReduceSum ReduceMax ArgMax Dropout"
+    "ReduceMean ReduceSum ReduceMax ArgMax Dropout "
+    "Erf Equal Where"
 ).split()
 
 VARIADIC = 1 << 20

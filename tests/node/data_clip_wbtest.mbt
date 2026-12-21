@@ -135,7 +135,7 @@ let node_clip_5 : NodeCase = {
 let node_clip_6 : NodeCase = {
   name: "test_clip_default_int8_max_expanded",
   family: "Clip",
-  expect: "reject:dtype INT8, operator Less, operator Where",
+  expect: "reject:dtype INT8, operator Less",
   model: (
     #|CAcSDGJhY2tlbmQtdGVzdDqeAgpYCgNtYXgKAXgSRkNsaXBfdGVzdF9jbGlwX2RlZmF1bHRfaW50OF9tYXhfZXhwYW5kZWRfZnVuY3Rpb25faW5wdXRfbGFyZ2VfdGhhbl9tYXgiBExlc3M6AApcCkZDbGlwX3Rlc3RfY2xpcF9kZWZhdWx0X2ludDhfbWF4X2V4cGFuZGVkX2Z1bmN0aW9uX2lucHV0X2xhcmdlX3RoYW5fbWF4CgNtYXgKAXgSAXkiBVdoZXJlOgASI3Rlc3RfY2xpcF9kZWZhdWx0X2ludDhfbWF4X2V4cGFuZGVkWhcKAXgSEgoQCAMSDAoCCAMKAggECgIIBVoNCgNtYXgSBgoECAMSAGIXCgF5EhIKEAgDEgwKAggDCgIIBAoCCAVCBAoAEA0=
   ),
@@ -181,7 +181,7 @@ let node_clip_7 : NodeCase = {
 let node_clip_8 : NodeCase = {
   name: "test_clip_default_int8_min_expanded",
   family: "Clip",
-  expect: "reject:dtype INT8, operator Less, operator Where",
+  expect: "reject:dtype INT8, operator Less",
   model: (
     #|CAcSDGJhY2tlbmQtdGVzdDqcAgpXCgF4CgNtaW4SRUNsaXBfdGVzdF9jbGlwX2RlZmF1bHRfaW50OF9taW5fZXhwYW5kZWRfZnVuY3Rpb25faW5wdXRfbGVzc190aGFuX21pbiIETGVzczoAClsKRUNsaXBfdGVzdF9jbGlwX2RlZmF1bHRfaW50OF9taW5fZXhwYW5kZWRfZnVuY3Rpb25faW5wdXRfbGVzc190aGFuX21pbgoDbWluCgF4EgF5IgVXaGVyZToAEiN0ZXN0X2NsaXBfZGVmYXVsdF9pbnQ4X21pbl9leHBhbmRlZFoXCgF4EhIKEAgDEgwKAggDCgIIBAoCCAVaDQoDbWluEgYKBAgDEgBiFwoBeRISChAIAxIMCgIIAwoCCAQKAggFQgQKABAN
   ),
@@ -227,7 +227,7 @@ let node_clip_9 : NodeCase = {
 let node_clip_10 : NodeCase = {
   name: "test_clip_default_max_expanded",
   family: "Clip",
-  expect: "reject:operator Less, operator Where",
+  expect: "reject:operator Less",
   model: (
     #|CAcSDGJhY2tlbmQtdGVzdDqPAgpTCgNtYXgKAXgSQUNsaXBfdGVzdF9jbGlwX2RlZmF1bHRfbWF4X2V4cGFuZGVkX2Z1bmN0aW9uX2lucHV0X2xhcmdlX3RoYW5fbWF4IgRMZXNzOgAKVwpBQ2xpcF90ZXN0X2NsaXBfZGVmYXVsdF9tYXhfZXhwYW5kZWRfZnVuY3Rpb25faW5wdXRfbGFyZ2VfdGhhbl9tYXgKA21heAoBeBIBeSIFV2hlcmU6ABIedGVzdF9jbGlwX2RlZmF1bHRfbWF4X2V4cGFuZGVkWhcKAXgSEgoQCAESDAoCCAMKAggECgIIBVoNCgNtYXgSBgoECAESAGIXCgF5EhIKEAgBEgwKAggDCgIIBAoCCAVCBAoAEA0=
   ),
@@ -273,7 +273,7 @@ let node_clip_11 : NodeCase = {
 let node_clip_12 : NodeCase = {
   name: "test_clip_default_min_expanded",
   family: "Clip",
-  expect: "reject:operator Less, operator Where",
+  expect: "reject:operator Less",
   model: (
     #|CAcSDGJhY2tlbmQtdGVzdDqNAgpSCgF4CgNtaW4SQENsaXBfdGVzdF9jbGlwX2RlZmF1bHRfbWluX2V4cGFuZGVkX2Z1bmN0aW9uX2lucHV0X2xlc3NfdGhhbl9taW4iBExlc3M6AApWCkBDbGlwX3Rlc3RfY2xpcF9kZWZhdWx0X21pbl9leHBhbmRlZF9mdW5jdGlvbl9pbnB1dF9sZXNzX3RoYW5fbWluCgNtaW4KAXgSAXkiBVdoZXJlOgASHnRlc3RfY2xpcF9kZWZhdWx0X21pbl9leHBhbmRlZFoXCgF4EhIKEAgBEgwKAggDCgIIBAoCCAVaDQoDbWluEgYKBAgBEgBiFwoBeRISChAIARIMCgIIAwoCCAQKAggFQgQKABAN
   ),
@@ -322,7 +322,7 @@ let node_clip_13 : NodeCase = {
 let node_clip_14 : NodeCase = {
   name: "test_clip_example_expanded",
   family: "Clip",
-  expect: "reject:operator Less, operator Where",
+  expect: "reject:operator Less",
   model: (
     #|CAcSDGJhY2tlbmQtdGVzdDqpBApOCgF4CgNtaW4SPENsaXBfdGVzdF9jbGlwX2V4YW1wbGVfZXhwYW5kZWRfZnVuY3Rpb25faW5wdXRfbGVzc190aGFuX21pbiIETGVzczoACn0KPENsaXBfdGVzdF9jbGlwX2V4YW1wbGVfZXhwYW5kZWRfZnVuY3Rpb25faW5wdXRfbGVzc190aGFuX21pbgoDbWluCgF4EixDbGlwX3Rlc3RfY2xpcF9leGFtcGxlX2V4cGFuZGVkX2Z1bmN0aW9uX3RtcCIFV2hlcmU6AAp7CgNtYXgKLENsaXBfdGVzdF9jbGlwX2V4YW1wbGVfZXhwYW5kZWRfZnVuY3Rpb25fdG1wEj5DbGlwX3Rlc3RfY2xpcF9leGFtcGxlX2V4cGFuZGVkX2Z1bmN0aW9uX291dHB1dF9sYXJnZV90aGFuX21heCIETGVzczoACn8KPkNsaXBfdGVzdF9jbGlwX2V4YW1wbGVfZXhwYW5kZWRfZnVuY3Rpb25fb3V0cHV0X2xhcmdlX3RoYW5fbWF4CgNtYXgKLENsaXBfdGVzdF9jbGlwX2V4YW1wbGVfZXhwYW5kZWRfZnVuY3Rpb25fdG1wEgF5IgVXaGVyZToAEhp0ZXN0X2NsaXBfZXhhbXBsZV9leHBhbmRlZFoPCgF4EgoKCAgBEgQKAggDWg0KA21pbhIGCgQIARIAWg0KA21heBIGCgQIARIAYg8KAXkSCgoICAESBAoCCANCBAoAEA0=
   ),
@@ -348,7 +348,7 @@ let node_clip_14 : NodeCase = {
 let node_clip_15 : NodeCase = {
   name: "test_clip_expanded",
   family: "Clip",
-  expect: "reject:operator Less, operator Where",
+  expect: "reject:operator Less",
   model: (
     #|CAcSDGJhY2tlbmQtdGVzdDr5AwpGCgF4CgNtaW4SNENsaXBfdGVzdF9jbGlwX2V4cGFuZGVkX2Z1bmN0aW9uX2lucHV0X2xlc3NfdGhhbl9taW4iBExlc3M6AAptCjRDbGlwX3Rlc3RfY2xpcF9leHBhbmRlZF9mdW5jdGlvbl9pbnB1dF9sZXNzX3RoYW5fbWluCgNtaW4KAXgSJENsaXBfdGVzdF9jbGlwX2V4cGFuZGVkX2Z1bmN0aW9uX3RtcCIFV2hlcmU6AAprCgNtYXgKJENsaXBfdGVzdF9jbGlwX2V4cGFuZGVkX2Z1bmN0aW9uX3RtcBI2Q2xpcF90ZXN0X2NsaXBfZXhwYW5kZWRfZnVuY3Rpb25fb3V0cHV0X2xhcmdlX3RoYW5fbWF4IgRMZXNzOgAKbwo2Q2xpcF90ZXN0X2NsaXBfZXhwYW5kZWRfZnVuY3Rpb25fb3V0cHV0X2xhcmdlX3RoYW5fbWF4CgNtYXgKJENsaXBfdGVzdF9jbGlwX2V4cGFuZGVkX2Z1bmN0aW9uX3RtcBIBeSIFV2hlcmU6ABISdGVzdF9jbGlwX2V4cGFuZGVkWhcKAXgSEgoQCAESDAoCCAMKAggECgIIBVoNCgNtaW4SBgoECAESAFoNCgNtYXgSBgoECAESAGIXCgF5EhIKEAgBEgwKAggDCgIIBAoCCAVCBAoAEA0=
   ),
@@ -400,7 +400,7 @@ let node_clip_16 : NodeCase = {
 let node_clip_17 : NodeCase = {
   name: "test_clip_inbounds_expanded",
   family: "Clip",
-  expect: "reject:operator Less, operator Where",
+  expect: "reject:operator Less",
   model: (
     #|CAcSDGJhY2tlbmQtdGVzdDqyBApPCgF4CgNtaW4SPUNsaXBfdGVzdF9jbGlwX2luYm91bmRzX2V4cGFuZGVkX2Z1bmN0aW9uX2lucHV0X2xlc3NfdGhhbl9taW4iBExlc3M6AAp/Cj1DbGlwX3Rlc3RfY2xpcF9pbmJvdW5kc19leHBhbmRlZF9mdW5jdGlvbl9pbnB1dF9sZXNzX3RoYW5fbWluCgNtaW4KAXgSLUNsaXBfdGVzdF9jbGlwX2luYm91bmRzX2V4cGFuZGVkX2Z1bmN0aW9uX3RtcCIFV2hlcmU6AAp9CgNtYXgKLUNsaXBfdGVzdF9jbGlwX2luYm91bmRzX2V4cGFuZGVkX2Z1bmN0aW9uX3RtcBI/Q2xpcF90ZXN0X2NsaXBfaW5ib3VuZHNfZXhwYW5kZWRfZnVuY3Rpb25fb3V0cHV0X2xhcmdlX3RoYW5fbWF4IgRMZXNzOgAKgQEKP0NsaXBfdGVzdF9jbGlwX2luYm91bmRzX2V4cGFuZGVkX2Z1bmN0aW9uX291dHB1dF9sYXJnZV90aGFuX21heAoDbWF4Ci1DbGlwX3Rlc3RfY2xpcF9pbmJvdW5kc19leHBhbmRlZF9mdW5jdGlvbl90bXASAXkiBVdoZXJlOgASG3Rlc3RfY2xpcF9pbmJvdW5kc19leHBhbmRlZFoPCgF4EgoKCAgBEgQKAggDWg0KA21pbhIGCgQIARIAWg0KA21heBIGCgQIARIAYg8KAXkSCgoICAESBAoCCANCBAoAEA0=
   ),
@@ -452,7 +452,7 @@ let node_clip_18 : NodeCase = {
 let node_clip_19 : NodeCase = {
   name: "test_clip_min_greater_than_max_expanded",
   family: "Clip",
-  expect: "reject:operator Less, operator Where",
+  expect: "reject:operator Less",
   model: (
     #|CAcSDGJhY2tlbmQtdGVzdDqUBQpbCgF4CgNtaW4SSUNsaXBfdGVzdF9jbGlwX21pbl9ncmVhdGVyX3RoYW5fbWF4X2V4cGFuZGVkX2Z1bmN0aW9uX2lucHV0X2xlc3NfdGhhbl9taW4iBExlc3M6AAqXAQpJQ2xpcF90ZXN0X2NsaXBfbWluX2dyZWF0ZXJfdGhhbl9tYXhfZXhwYW5kZWRfZnVuY3Rpb25faW5wdXRfbGVzc190aGFuX21pbgoDbWluCgF4EjlDbGlwX3Rlc3RfY2xpcF9taW5fZ3JlYXRlcl90aGFuX21heF9leHBhbmRlZF9mdW5jdGlvbl90bXAiBVdoZXJlOgAKlQEKA21heAo5Q2xpcF90ZXN0X2NsaXBfbWluX2dyZWF0ZXJfdGhhbl9tYXhfZXhwYW5kZWRfZnVuY3Rpb25fdG1wEktDbGlwX3Rlc3RfY2xpcF9taW5fZ3JlYXRlcl90aGFuX21heF9leHBhbmRlZF9mdW5jdGlvbl9vdXRwdXRfbGFyZ2VfdGhhbl9tYXgiBExlc3M6AAqZAQpLQ2xpcF90ZXN0X2NsaXBfbWluX2dyZWF0ZXJfdGhhbl9tYXhfZXhwYW5kZWRfZnVuY3Rpb25fb3V0cHV0X2xhcmdlX3RoYW5fbWF4CgNtYXgKOUNsaXBfdGVzdF9jbGlwX21pbl9ncmVhdGVyX3RoYW5fbWF4X2V4cGFuZGVkX2Z1bmN0aW9uX3RtcBIBeSIFV2hlcmU6ABIndGVzdF9jbGlwX21pbl9ncmVhdGVyX3RoYW5fbWF4X2V4cGFuZGVkWg8KAXgSCgoICAESBAoCCANaDQoDbWluEgYKBAgBEgBaDQoDbWF4EgYKBAgBEgBiDwoBeRIKCggIARIECgIIA0IECgAQDQ==
   ),
@@ -504,7 +504,7 @@ let node_clip_20 : NodeCase = {
 let node_clip_21 : NodeCase = {
   name: "test_clip_outbounds_expanded",
   family: "Clip",
-  expect: "reject:operator Less, operator Where",
+  expect: "reject:operator Less",
   model: (
     #|CAcSDGJhY2tlbmQtdGVzdDq7BApQCgF4CgNtaW4SPkNsaXBfdGVzdF9jbGlwX291dGJvdW5kc19leHBhbmRlZF9mdW5jdGlvbl9pbnB1dF9sZXNzX3RoYW5fbWluIgRMZXNzOgAKgQEKPkNsaXBfdGVzdF9jbGlwX291dGJvdW5kc19leHBhbmRlZF9mdW5jdGlvbl9pbnB1dF9sZXNzX3RoYW5fbWluCgNtaW4KAXgSLkNsaXBfdGVzdF9jbGlwX291dGJvdW5kc19leHBhbmRlZF9mdW5jdGlvbl90bXAiBVdoZXJlOgAKfwoDbWF4Ci5DbGlwX3Rlc3RfY2xpcF9vdXRib3VuZHNfZXhwYW5kZWRfZnVuY3Rpb25fdG1wEkBDbGlwX3Rlc3RfY2xpcF9vdXRib3VuZHNfZXhwYW5kZWRfZnVuY3Rpb25fb3V0cHV0X2xhcmdlX3RoYW5fbWF4IgRMZXNzOgAKgwEKQENsaXBfdGVzdF9jbGlwX291dGJvdW5kc19leHBhbmRlZF9mdW5jdGlvbl9vdXRwdXRfbGFyZ2VfdGhhbl9tYXgKA21heAouQ2xpcF90ZXN0X2NsaXBfb3V0Ym91bmRzX2V4cGFuZGVkX2Z1bmN0aW9uX3RtcBIBeSIFV2hlcmU6ABIcdGVzdF9jbGlwX291dGJvdW5kc19leHBhbmRlZFoPCgF4EgoKCAgBEgQKAggDWg0KA21pbhIGCgQIARIAWg0KA21heBIGCgQIARIAYg8KAXkSCgoICAESBAoCCANCBAoAEA0=
   ),
@@ -556,7 +556,7 @@ let node_clip_22 : NodeCase = {
 let node_clip_23 : NodeCase = {
   name: "test_clip_splitbounds_expanded",
   family: "Clip",
-  expect: "reject:operator Less, operator Where",
+  expect: "reject:operator Less",
   model: (
     #|CAcSDGJhY2tlbmQtdGVzdDrMBApSCgF4CgNtaW4SQENsaXBfdGVzdF9jbGlwX3NwbGl0Ym91bmRzX2V4cGFuZGVkX2Z1bmN0aW9uX2lucHV0X2xlc3NfdGhhbl9taW4iBExlc3M6AAqFAQpAQ2xpcF90ZXN0X2NsaXBfc3BsaXRib3VuZHNfZXhwYW5kZWRfZnVuY3Rpb25faW5wdXRfbGVzc190aGFuX21pbgoDbWluCgF4EjBDbGlwX3Rlc3RfY2xpcF9zcGxpdGJvdW5kc19leHBhbmRlZF9mdW5jdGlvbl90bXAiBVdoZXJlOgAKgwEKA21heAowQ2xpcF90ZXN0X2NsaXBfc3BsaXRib3VuZHNfZXhwYW5kZWRfZnVuY3Rpb25fdG1wEkJDbGlwX3Rlc3RfY2xpcF9zcGxpdGJvdW5kc19leHBhbmRlZF9mdW5jdGlvbl9vdXRwdXRfbGFyZ2VfdGhhbl9tYXgiBExlc3M6AAqHAQpCQ2xpcF90ZXN0X2NsaXBfc3BsaXRib3VuZHNfZXhwYW5kZWRfZnVuY3Rpb25fb3V0cHV0X2xhcmdlX3RoYW5fbWF4CgNtYXgKMENsaXBfdGVzdF9jbGlwX3NwbGl0Ym91bmRzX2V4cGFuZGVkX2Z1bmN0aW9uX3RtcBIBeSIFV2hlcmU6ABIedGVzdF9jbGlwX3NwbGl0Ym91bmRzX2V4cGFuZGVkWg8KAXgSCgoICAESBAoCCANaDQoDbWluEgYKBAgBEgBaDQoDbWF4EgYKBAgBEgBiDwoBeRIKCggIARIECgIIA0IECgAQDQ==
   ),

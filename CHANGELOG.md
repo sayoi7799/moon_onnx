@@ -7,6 +7,10 @@ All notable changes to moon_onnx. The format follows
 ## [Unreleased]
 
 ### Added
+- Operators Erf (9), Equal (7) and Where (9). Official node tests: 448, of
+  which 323 are in scope and pass (was 317), 125 correctly rejected. Erf is
+  computed in Double (series below |x| = 3.5, asymptotic erfc up to 6) and
+  checked against `math.erf` over [-7, 7] and special values.
 - CI runs on Linux, macOS and Windows for each of the js, wasm-gc and native
   backends: `moon check --deny-warn`, `moon build` and `moon test`, with all
   four whole-model tests (none may be skipped).
