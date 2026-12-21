@@ -7,6 +7,16 @@ All notable changes to moon_onnx. The format follows
 ## [Unreleased]
 
 ### Added
+- Whole-model test for the sentence-embedding model all-MiniLM-L6-v2
+  (`scripts/gen_text_model_tests.py`): for 40 corpus sentences and 10
+  queries, the text package's token ids equal Hugging Face tokenizers',
+  last_hidden_state and the mean-pooled, normalized embeddings agree with
+  onnxruntime (max abs error 2.8e-6 and 1.9e-7), a padded batch gives the
+  same embeddings, and the cosine rankings of the corpus are identical for
+  every query, on all three backends.
+- `onnx_run MODEL "sentence" --vocab vocab.txt`: text mode that prints the
+  WordPiece tokens and the sentence embedding; `scripts/bench.sh` and
+  `scripts/bench_ort.py` time all-MiniLM-L6-v2 too.
 - `text` package: the BERT WordPiece tokenizer (uncased) used by
   all-MiniLM-L6-v2 and bert-base-uncased (`normalize`, `pre_tokenize`,
   `WordPiece::from_vocab`, `tokenize`, `encode` with [CLS]/[SEP] and

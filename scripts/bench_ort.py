@@ -23,3 +23,19 @@ for name, path, shape in [
         s.run(None, feed)
         ts.append((time.perf_counter() - t) * 1000)
     print(f"onnxruntime | {name} | {np.mean(ts):.1f} ms average, best {min(ts):.1f} ms")
+
+# sentence embedding: the same 12 token ids bench.sh feeds through moon_onnx
+# ("MoonBit runs ONNX models in the browser.")
+so = ort.SessionOptions()
+so.intra_op_num_threads = 1
+so.inter_op_num_threads = 1
+s = ort.InferenceSession(".cache/models/all-MiniLM-L6-v2.onnx", so, providers=["CPUExecutionProvider"])
+ids = np.array([[101, 4231, 16313, 3216, 2006, 26807, 4275, 1999, 1996, 16602, 1012, 102]], np.int64)
+feed = {"input_ids": ids, "attention_mask": np.ones_like(ids), "token_type_ids": np.zeros_like(ids)}
+s.run(None, feed)
+ts = []
+for _ in range(20):
+    t = time.perf_counter()
+    s.run(None, feed)
+    ts.append((time.perf_counter() - t) * 1000)
+print(f"onnxruntime | all-MiniLM-L6-v2 | {np.mean(ts):.1f} ms average, best {min(ts):.1f} ms")

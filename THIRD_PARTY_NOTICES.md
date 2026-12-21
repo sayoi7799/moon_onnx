@@ -212,6 +212,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 | 文件 | 说明 |
 |---|---|
 | `testdata/mnist/digit_*.pb`、`examples/digit3.ppm` | `scripts/gen_model_tests.py` 用 Pillow 的默认字体画出的数字。Pillow 12.0 的 `load_default(size=…)` 使用随附的 Aileron Regular 字体（https://dotcolon.net/fonts/aileron）。图像里只有字形的渲染结果，不包含字体文件本身 |
-| `testdata/expected/**/*.pb` | onnxruntime 1.31.1 的输出：用第 1、3、4 节的模型，对第 6 节的照片、上面画的数字和 Model Zoo 样例输入（第 4 节）推理得到 |
+| `testdata/expected/**/*.pb` | onnxruntime 1.31.1 的输出：用第 1、3、4 节的模型，对第 6 节的照片、上面画的数字和 Model Zoo 样例输入（第 4 节）推理得到；`testdata/expected/all-MiniLM-L6-v2/` 是第 8 节的模型对下面这些句子的输出和句向量 |
+| `web/sentences.txt`、`scripts/gen_text_model_tests.py` 中的查询句、`scripts/gen_tokenizer_fixtures.py` 中的句子和随机字符串 | 本项目编写的英文句子（语义搜索演示的语料和测试输入）和按固定种子生成的随机字符串 |
 | `tests/edge/fixtures_wbtest.mbt` | `scripts/gen_edge_fixtures.py` 用 onnx.helper 手工构造的小模型 |
 | `proto/fixtures_wbtest.mbt`、`tensor/fixtures_wbtest.mbt` 中除第 1、2 节以外的部分 | 用 onnx.helper / numpy 手工构造的消息和张量 |

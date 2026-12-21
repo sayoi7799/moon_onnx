@@ -12,11 +12,16 @@
 //   --repeat N      run N times and report the average and best time
 //   --top K         number of classes to print (default 5)
 //   --invert        for grayscale models: invert (black digit on white paper)
+//   --vocab FILE    text mode for BERT-style sentence-embedding models
+//                   (input_ids, attention_mask[, token_type_ids] ->
+//                   [1, seq, dim]): INPUT is a sentence, tokenized with this
+//                   WordPiece vocab.txt; prints the tokens and the
+//                   mean-pooled, L2-normalized embedding
 
 ///|
 fn usage() -> Unit {
   println(
-    "usage: onnx_run MODEL.onnx INPUT.{ppm,bmp,pb} [--labels FILE] [--repeat N] [--top K] [--invert]",
+    "usage: onnx_run MODEL.onnx INPUT.{ppm,bmp,pb} [--labels FILE] [--repeat N] [--top K] [--invert]\n       onnx_run MODEL.onnx \"a sentence\" --vocab vocab.txt [--repeat N]",
   )
 }
 
@@ -78,6 +83,7 @@ fn main {
   let mut repeat = 1
   let mut top = 5
   let mut invert = false
+  let mut vocab_path = ""
   // args[0] is the program; on js it is node followed by the script path
   let mut i = 1
   if args.length() > 1 &&
@@ -104,6 +110,10 @@ fn main {
         i += 1
       }
       "--invert" => invert = true
+      "--vocab" if i + 1 < args.length() => {
+        vocab_path = args[i + 1]
+        i += 1
+      }
       "-h" | "--help" => {
         usage()
         return
@@ -116,7 +126,13 @@ fn main {
     usage()
     return
   }
-  run(positional[0], positional[1], labels_path, repeat, top, invert) catch {
+  try {
+    if vocab_path != "" {
+      run_text(positional[0], positional[1], vocab_path, repeat)
+    } else {
+      run(positional[0], positional[1], labels_path, repeat, top, invert)
+    }
+  } catch {
     e => println("error: \{e}")
   }
 }
@@ -177,6 +193,75 @@ fn run(
     let p = (probs[k] * 10000.0).round() / 100.0
     println("  #\{rank + 1}  class \{k}\{name}  score \{scores[k]}  p=\{p}%")
   }
+  println("")
+  println("load     \{t1 - t0} ms")
+  if repeat > 1 {
+    println(
+      "infer    \{total / repeat.to_double()} ms average over \{repeat} runs, best \{best} ms",
+    )
+  } else {
+    println("infer    \{total} ms")
+  }
+}
+
+///|
+/// Text mode: sentence -> WordPiece ids -> model -> mean pooling -> L2 norm.
+fn run_text(
+  model_path : String,
+  sentence : String,
+  vocab_path : String,
+  repeat : Int32,
+) -> Unit raise {
+  let t0 = now_ms()
+  let session = @runtime.Session::from_bytes(@fileio.read_file(model_path))
+  let wp = @text.WordPiece::from_vocab(
+    @utf8.decode(@fileio.read_file(vocab_path)[:]),
+  )
+  let t1 = now_ms()
+  println(
+    "model    \{model_path} (opset \{session.opset()}, \{session.node_count()} nodes, producer '\{session.producer()}')",
+  )
+  let enc = wp.encode(sentence)
+  println("tokens   \{enc.tokens.join(" ")}")
+  let n = enc.ids.length()
+  let shape = [1, n]
+  let feeds = []
+  for spec in session.inputs() {
+    let values : Array[Int64] = match spec.name() {
+      "input_ids" => enc.ids.map(fn(i) { i.to_int64() })
+      "attention_mask" => Array::make(n, 1L)
+      "token_type_ids" => Array::make(n, 0L)
+      other => fail("text mode: unexpected model input '\{other}'")
+    }
+    feeds.push((spec.name(), @tensor.Tensor::i64(shape, values)))
+  }
+  let mut out = []
+  let mut total = 0.0
+  let mut best = @double.infinity
+  for _ in 0..<repeat {
+    let s = now_ms()
+    out = session.run(feeds)
+    let d = now_ms() - s
+    total = total + d
+    if d < best {
+      best = d
+    }
+  }
+  let hidden = out[0].1
+  let hs = hidden.shape()
+  if hs.length() != 3 {
+    fail(
+      "text mode: expected a [1, seq, dim] output, got \{hidden.to_string_brief()}",
+    )
+  }
+  let dim = hs[2]
+  let emb = @text.l2_normalize(
+    @text.mean_pool(hidden.to_f32_array(), 0, n, dim, Array::make(n, 1)),
+  )
+  let head = Array::makei(if dim < 5 { dim } else { 5 }, fn(i) {
+    emb[i].to_string()
+  })
+  println("embedding [\{dim}] \{head.join(" ")} ...")
   println("")
   println("load     \{t1 - t0} ms")
   if repeat > 1 {
