@@ -1,0 +1,44 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "sayoi7799/moon_onnx/text"
+
+// Values
+pub fn cosine_similarity(FixedArray[Float], FixedArray[Float]) -> Double
+
+pub fn is_punctuation(Char) -> Bool
+
+pub fn l2_normalize(FixedArray[Float]) -> FixedArray[Float]
+
+pub fn mean_pool(FixedArray[Float], Int32, Int32, Int32, Array[Int32]) -> FixedArray[Float]
+
+pub fn normalize(String) -> String
+
+pub fn pre_tokenize(String) -> Array[String]
+
+// Errors
+pub suberror TextError {
+  InvalidVocab(String)
+}
+pub impl Show for TextError
+
+// Types and methods
+pub struct Encoding {
+  ids : Array[Int32]
+  tokens : Array[String]
+}
+
+pub struct WordPiece {
+  max_input_chars_per_word : Int32
+  // private fields
+}
+pub fn WordPiece::encode(Self, String, max_length? : Int32) -> Encoding
+pub fn WordPiece::from_vocab(String, max_input_chars_per_word? : Int32) -> Self raise TextError
+pub fn WordPiece::id_to_token(Self, Int32) -> String?
+pub fn WordPiece::pad_id(Self) -> Int32
+pub fn WordPiece::token_to_id(Self, String) -> Int32?
+pub fn WordPiece::tokenize(Self, String) -> Array[String]
+pub fn WordPiece::tokenize_ids(Self, String) -> Array[Int32]
+pub fn WordPiece::vocab_size(Self) -> Int32
+
+// Type aliases
+
+// Traits

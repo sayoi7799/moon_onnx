@@ -16,6 +16,8 @@ moon_onnx 本身的代码以 Apache-2.0 授权（见根目录 `LICENSE`）。项
 | `LICENSES/Apache-2.0.txt` | Apache License 2.0 全文，取自 https://www.apache.org/licenses/LICENSE-2.0.txt ，与 ONNX、ONNX Model Zoo 仓库的 `LICENSE` 逐字节一致 |
 | `LICENSES/ONNX-NOTICE.txt` | ONNX v1.22.0 的 `NOTICE` 文件，原文 |
 | `LICENSES/scikit-image-LICENSE.txt` | scikit-image v0.26.0 的 `LICENSE.txt`，原文 |
+| `LICENSES/Unicode-License-v3.txt` | Unicode License v3，取自 https://www.unicode.org/license.txt ，原文 |
+| `LICENSES/MIT-Microsoft-unilm.txt` | microsoft/unilm（MiniLM 所在仓库）提交 `51efcc539594757abf9801102c834a63406b5084` 的 `LICENSE`（MIT，含版权行），原文 |
 
 ---
 
@@ -67,7 +69,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 | 副本 | 内容 | 仓库 | 发布包 | 网站 |
 |---|---|:-:|:-:|:-:|
-| `tests/node/data_*_wbtest.mbt` | 435 个 node 测试和 69 个 pytorch-converted 测试的全部文件 | ✓ | — | — |
+| `tests/node/data_*_wbtest.mbt` | 448 个 node 测试和 69 个 pytorch-converted 测试的全部文件 | ✓ | — | — |
 | `proto/fixtures_wbtest.mbt` | 3 个 node 测试模型、5 个测试张量 | ✓ | ✓ | — |
 | `tensor/fixtures_wbtest.mbt` | 8 个测试张量 | ✓ | ✓ | — |
 
@@ -159,7 +161,53 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ---
 
-## 7. 本项目自己生成的数据（非第三方，列出备查）
+## 7. BERT 词表 vocab.txt 与分词器数据（Apache-2.0；Unicode License v3）
+
+**是什么**：all-MiniLM-L6-v2 使用的 BERT uncased 词表（30522 个 token，231508 字节），以及 `text` 包分词器所需的字符表。
+
+**分发位置**：
+
+| 副本 | 形式 | 仓库 | 发布包 | 网站 |
+|---|---|:-:|:-:|:-:|
+| `testdata/text/vocab.txt` | 原文件 | ✓ | — | — |
+| `tests/text/fixtures_wbtest.mbt` | `scripts/gen_tokenizer_fixtures.py` 生成：439 个输入（本项目编写的句子和随机字符串）经 Hugging Face tokenizers 分词后的 token 和 id，token 取自该词表 | ✓ | — | — |
+| `text/unicode_tables.mbt` | `scripts/gen_text_tables.py` 生成：对每个 Unicode 码位调用 tokenizers 的 BertNormalizer / BertPreTokenizer 得到的分类和映射（删除、变空格、CJK 两侧加空格、小写和去重音后的字符、标点） | ✓ | ✓ | — |
+
+**上游**：
+
+- 词表：Hugging Face `sentence-transformers/all-MiniLM-L6-v2`，提交 `1110a243fdf4706b3f48f1d95db1a4f5529b4d41`，文件 `vocab.txt`：
+  https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/blob/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/vocab.txt
+- sha256：`07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3`。与 `google-bert/bert-base-uncased`（提交 `86b5e0934494bd15c9632b12f734a8a67f723594`）和 `nreimers/MiniLM-L6-H384-uncased` 的 `vocab.txt` 逐字节相同，即 Google BERT 的 uncased 词表。
+- 字符表：Hugging Face tokenizers 0.23.3（Apache-2.0）的行为；tokenizers 依据 Unicode 字符数据库实现这些规则。
+
+**上游的原始声明**：
+
+- all-MiniLM-L6-v2 的模型卡元数据写 `license: apache-2.0`；bert-base-uncased 仓库的 `LICENSE` 是 Apache License 2.0。全文见 `LICENSES/Apache-2.0.txt`。
+- 字符表来自 Unicode 数据，适用 Unicode License v3（版权行 `Copyright © 1991-2026 Unicode, Inc.`），全文见 `LICENSES/Unicode-License-v3.txt`；`text/unicode_tables.mbt` 文件头也写明了这一点。tokenizers 软件本身没有被复制，只用它生成了这些表和测试期望值。
+
+---
+
+## 8. 句子向量模型 all-MiniLM-L6-v2（Apache-2.0；底座模型 MIT）
+
+**是什么**：sentence-transformers 的句子向量模型 all-MiniLM-L6-v2 的 ONNX 版本（PyTorch 2.5 导出，opset 14，float32，90405214 字节），输出每个 token 的 384 维向量。
+
+**分发位置**：不在仓库里，也不在发布包里。CI 和本地由 `scripts/fetch_models.py` 下载到 `.cache/models/all-MiniLM-L6-v2.onnx`（同时下载 `tokenizer.json`，只供 `scripts/gen_tokenizer_fixtures.py` 使用）。
+
+**上游**：
+
+- Hugging Face `sentence-transformers/all-MiniLM-L6-v2`，提交 `1110a243fdf4706b3f48f1d95db1a4f5529b4d41`，文件 `onnx/model.onnx`：
+  https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/blob/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/onnx/model.onnx
+- sha256：`6fd5d72fe4589f189f8ebc006442dbb529bb7ce38f8082112682524616046452`。
+
+**上游的原始声明**：
+
+- 模型卡元数据写 `license: apache-2.0`，仓库里没有单独的 LICENSE 文件。全文见 `LICENSES/Apache-2.0.txt`。
+- 模型卡说明它由 `nreimers/MiniLM-L6-H384-uncased` 微调而来；该仓库的元数据写 `license: mit`，它源自 Microsoft 的 MiniLM。MiniLM 所在的 microsoft/unilm 仓库以 MIT 授权，版权行 `Copyright (c) Microsoft Corporation`，全文见 `LICENSES/MIT-Microsoft-unilm.txt`。权重是微调后的衍生品，稳妥起见同时保留这条 MIT 声明。
+- 模型卡列出的训练数据（Reddit、Stack Exchange、MS MARCO 等）各有自己的条款。模型作者以 Apache-2.0 发布模型本身；本项目不分发任何训练数据。
+
+---
+
+## 9. 本项目自己生成的数据（非第三方，列出备查）
 
 | 文件 | 说明 |
 |---|---|

@@ -410,5 +410,8 @@ moon_onnx 以 Apache-2.0 授权（见 `LICENSE`），是用 MoonBit 独立实现
 | `mobilenetv2-12.onnx`、`resnet18-v1-7.onnx`（ONNX Model Zoo） | 不分发（只为测试下载） | Apache-2.0 |
 | `web/synset.txt`（ONNX Model Zoo） | 仓库、网站 | Apache-2.0 |
 | scikit-image 示例照片（缩放后） | 仓库 `web/samples/`、`testdata/images/`、`examples/`；网站 | 公有领域 / CC0（同时附上 scikit-image 的 `LICENSE.txt`） |
+| BERT uncased 词表 `vocab.txt`（all-MiniLM-L6-v2 / bert-base-uncased） | 仓库 `testdata/text/`；token 出现在 `tests/text/fixtures_wbtest.mbt` 中 | Apache-2.0 |
+| 分词器字符表 `text/unicode_tables.mbt`（由 Hugging Face tokenizers 生成，来自 Unicode 数据） | 仓库、发布包 | Unicode License v3：`LICENSES/Unicode-License-v3.txt` |
+| `all-MiniLM-L6-v2.onnx`（sentence-transformers） | 不分发（只为测试下载） | Apache-2.0；底座模型 MIT，Copyright (c) Microsoft Corporation：`LICENSES/MIT-Microsoft-unilm.txt` |
 
 每份副本都带着声明：`testdata/models/NOTICE.md`、每个生成的测试夹具文件的头部注释、mooncakes.io 发布包里的 `THIRD_PARTY_NOTICES.md` 和 `LICENSES/`，以及网站底部的链接。CI 会检查仓库里每个第三方数据文件在 THIRD_PARTY_NOTICES.md 中都有条目（`scripts/check_third_party_notices.py`）。

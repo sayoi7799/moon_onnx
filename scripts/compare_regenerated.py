@@ -63,7 +63,7 @@ def main():
             tolerated += 1
         else:
             errors.append(f"{path}: differs from the committed file")
-    generated_dirs = ("tests/", "testdata/", "proto/", "tensor/", "ops/", "web/samples/", "examples/")
+    generated_dirs = ("tests/", "testdata/", "proto/", "tensor/", "ops/", "text/", "web/samples/", "examples/")
     for path in untracked:
         if path.startswith(generated_dirs):
             errors.append(f"{path}: generated but not committed")
