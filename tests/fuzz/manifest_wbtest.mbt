@@ -14,6 +14,12 @@ let fuzz_regressions : Array[(String, String)] = [
   ("batchnorm_float64", "BatchNormalization float64 was rejected"),
   ("clip_int_min_above_max", "integer Clip with min > max returned min"),
   (
+    "slice_negative_step_empty_dim", "Slice with a negative step on a size-0 axis had length 1",
+  ),
+  (
+    "slice_negative_step_empty_dim_crash", "Slice with a negative step on a size-0 axis read out of bounds",
+  ),
+  (
     "maxpool_window_only_padding", "MaxPool window inside the padding gave -inf, onnxruntime lowest()",
   ),
   (

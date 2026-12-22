@@ -3,5 +3,7 @@ pool_kernel_wider_than_input_maxpool 20261221 27 t11  # MaxPool kernel wider tha
 pool_kernel_wider_than_input_averagepool 20261221 78 t5  # AveragePool kernel wider than the input was rejected
 batchnorm_float64 20261221 42 t7  # BatchNormalization float64 was rejected
 clip_int_min_above_max 20261221 207 t7  # integer Clip with min > max returned min
+slice_negative_step_empty_dim 1 3047 t16  # Slice with a negative step on a size-0 axis had length 1
+slice_negative_step_empty_dim_crash 1 2373 t7  # Slice with a negative step on a size-0 axis read out of bounds
 maxpool_window_only_padding 1 5972 t7  # MaxPool window inside the padding gave -inf, onnxruntime lowest()
 clip_default_bounds_infinity 2 3326 t12  # Clip without bounds let -inf and +inf through

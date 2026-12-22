@@ -503,7 +503,11 @@ fn prepare_slice(info : NodeInfo) -> Kernel raise {
         b = clamp(b, 0L, dim - 1L)
         e = clamp(e, -1L, dim - 1L)
       }
-      let count = if s > 0L {
+      // an empty dimension gives an empty slice whatever the step (with a
+      // negative step the clamping above would otherwise yield one element)
+      let count = if dim == 0L {
+        0L
+      } else if s > 0L {
         if e > b {
           (e - b + s - 1L) / s
         } else {
