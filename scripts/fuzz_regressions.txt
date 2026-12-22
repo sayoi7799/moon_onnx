@@ -2,4 +2,5 @@
 pool_kernel_wider_than_input_maxpool 20261221 27 t11  # MaxPool kernel wider than the input was rejected
 pool_kernel_wider_than_input_averagepool 20261221 78 t5  # AveragePool kernel wider than the input was rejected
 batchnorm_float64 20261221 42 t7  # BatchNormalization float64 was rejected
+clip_int_min_above_max 20261221 207 t7  # integer Clip with min > max returned min
 maxpool_window_only_padding 1 5972 t7  # MaxPool window inside the padding gave -inf, onnxruntime lowest()
