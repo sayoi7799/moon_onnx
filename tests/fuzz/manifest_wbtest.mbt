@@ -11,4 +11,7 @@ let fuzz_regressions : Array[(String, String)] = [
   (
     "pool_kernel_wider_than_input_averagepool", "AveragePool kernel wider than the input was rejected",
   ),
+  (
+    "maxpool_window_only_padding", "MaxPool window inside the padding gave -inf, onnxruntime lowest()",
+  ),
 ]

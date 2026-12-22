@@ -780,8 +780,10 @@ fn pool(
               best.to_int().to_byte()
             }
           } else {
+            // a window with no input element (only padding): the spec does
+            // not say; onnxruntime gives numeric_limits::lowest(), so do we
             yf[out_i] = if best_idx < 0 {
-              @float.neg_infinity
+              -@float.max_value
             } else {
               Float::from_double(best)
             }
@@ -962,7 +964,15 @@ fn pool2d_f32(
               }
             }
           }
-          yf.unsafe_set(out_i, best)
+          // only padding in the window: lowest(), as in the generic path
+          yf.unsafe_set(
+            out_i,
+            if best_y < 0 {
+              -@float.max_value
+            } else {
+              best
+            },
+          )
           let flat = if best_y < 0 {
             -1
           } else if col_major {
