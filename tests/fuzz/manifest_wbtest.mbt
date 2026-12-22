@@ -4,4 +4,11 @@
 
 ///|
 /// Regression graphs from the differential tests: (name, reason).
-let fuzz_regressions : Array[(String, String)] = []
+let fuzz_regressions : Array[(String, String)] = [
+  (
+    "pool_kernel_wider_than_input_maxpool", "MaxPool kernel wider than the input was rejected",
+  ),
+  (
+    "pool_kernel_wider_than_input_averagepool", "AveragePool kernel wider than the input was rejected",
+  ),
+]

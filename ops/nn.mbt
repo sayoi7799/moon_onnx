@@ -96,7 +96,7 @@ fn parse_window(info : NodeInfo, kernel : FixedArray[Int32]) -> Window raise {
 fn resolve_window(
   w : Window,
   input : FixedArray[Int32],
-) -> (FixedArray[Int32], FixedArray[Int32], FixedArray[Int32]) raise {
+) -> (FixedArray[Int32], FixedArray[Int32], FixedArray[Int32]) {
   let k = w.kernel.length()
   let pb = FixedArray::make(k, 0)
   let pe = FixedArray::make(k, 0)
@@ -123,16 +123,17 @@ fn resolve_window(
           pb[i] = w.pads[i]
           pe[i] = w.pads[i + k]
         }
+        // span < 0 (kernel larger than the padded input) is allowed: the
+        // spec's formula then gives 0 outputs, or 1 in ceil mode when the
+        // first window still starts inside the input
         let span = n + pb[i] + pe[i] - eff
-        if span < 0 {
-          raise OpError(
-            "input spatial size \{n} (padded \{n + pb[i] + pe[i]}) is smaller than the kernel extent \{eff}",
-          )
-        }
         let mut o = if w.ceil_mode {
-          (span + s - 1) / s + 1
+          ceil_div(span, s) + 1
         } else {
-          span / s + 1
+          floor_div(span, s) + 1
+        }
+        if o < 0 {
+          o = 0
         }
         // In ceil mode the last window must start inside the input or the
         // begin padding (otherwise it would only cover end padding).
@@ -144,6 +145,22 @@ fn resolve_window(
     }
   }
   (pb, pe, out)
+}
+
+///|
+/// Division rounding towards negative infinity (b > 0).
+fn floor_div(a : Int32, b : Int32) -> Int32 {
+  if a >= 0 {
+    a / b
+  } else {
+    -((-a + b - 1) / b)
+  }
+}
+
+///|
+/// Division rounding towards positive infinity (b > 0).
+fn ceil_div(a : Int32, b : Int32) -> Int32 {
+  -floor_div(-a, b)
 }
 
 ///|
