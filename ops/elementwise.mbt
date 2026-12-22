@@ -262,19 +262,21 @@ fn prepare_clip(info : NodeInfo) -> Kernel raise {
     }
     let y : @tensor.Data = match x.data() {
       F32(a) => {
+        // absent bounds are numeric_limits::lowest() / max(), as the spec
+        // says (so -inf and +inf are clipped to the finite range)
         let l : Float = match lo {
           Some(v) => Float::from_double(v)
-          None => @float.neg_infinity
+          None => -@float.max_value
         }
         let h : Float = match hi {
           Some(v) => Float::from_double(v)
-          None => @float.infinity
+          None => @float.max_value
         }
         F32(clamp_f32(a, l, h))
       }
       F64(a) => {
-        let l = lo.unwrap_or(@double.neg_infinity)
-        let h = hi.unwrap_or(@double.infinity)
+        let l = lo.unwrap_or(-@double.max_value)
+        let h = hi.unwrap_or(@double.max_value)
         F64(
           map_f64(a, fn(v) {
             let v1 = if v < l { l } else { v }

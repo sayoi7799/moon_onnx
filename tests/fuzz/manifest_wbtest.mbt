@@ -16,4 +16,7 @@ let fuzz_regressions : Array[(String, String)] = [
   (
     "maxpool_window_only_padding", "MaxPool window inside the padding gave -inf, onnxruntime lowest()",
   ),
+  (
+    "clip_default_bounds_infinity", "Clip without bounds let -inf and +inf through",
+  ),
 ]
