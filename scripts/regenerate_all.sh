@@ -20,6 +20,7 @@ $PY scripts/gen_edge_fixtures.py
 $PY scripts/gen_text_tables.py
 $PY scripts/gen_tokenizer_fixtures.py
 $PY scripts/gen_samples.py
+$PY scripts/fuzz_ops.py --regenerate-regressions
 # generated .mbt files are committed after `moon fmt`
 moon fmt
 $PY scripts/compare_regenerated.py

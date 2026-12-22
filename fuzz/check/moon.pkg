@@ -1,0 +1,5 @@
+// Output comparison for the differential tests (not part of the package).
+
+import {
+  "sayoi7799/moon_onnx/tensor",
+}

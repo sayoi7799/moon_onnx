@@ -1,0 +1,21 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "sayoi7799/moon_onnx/fuzz/check"
+
+import {
+  "sayoi7799/moon_onnx/tensor",
+}
+
+// Values
+pub let atol : Double
+
+pub fn compare(@tensor.Tensor, @tensor.Tensor) -> String?
+
+pub let rtol : Double
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

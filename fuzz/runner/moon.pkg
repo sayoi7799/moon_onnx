@@ -1,0 +1,14 @@
+// Differential-test runner: runs the cases written by scripts/fuzz_ops.py
+// through moon_onnx and compares with onnxruntime (not part of the package).
+
+import {
+  "sayoi7799/moon_onnx/tensor",
+  "sayoi7799/moon_onnx/runtime",
+  "sayoi7799/moon_onnx/fileio",
+  "sayoi7799/moon_onnx/fuzz/check",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+  "moonbitlang/core/encoding/utf8",
+}
+
+pkgtype(kind: "executable")
