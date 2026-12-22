@@ -1043,9 +1043,9 @@ fn prepare_global_average_pool(info : NodeInfo) -> Kernel raise {
 /// Inference-mode batch normalization:
 /// y = (x - mean) / sqrt(var + epsilon) * scale + B, per channel (dim 1).
 fn prepare_batchnorm(info : NodeInfo) -> Kernel raise {
-  ignore(expect_type(info, 0, [F32]))
+  let t = expect_type(info, 0, [F32, F64])
   for i in 1..<5 {
-    same_type(info, i, F32)
+    same_type(info, i, t)
   }
   if info.since < 7 && !info.attrs.flag("is_test", false) {
     raise OpError(
@@ -1064,7 +1064,7 @@ fn prepare_batchnorm(info : NodeInfo) -> Kernel raise {
     )
   }
   let eps = info.attrs.float("epsilon", 1.0e-5).to_double()
-  Kernel::new([F32], fn(inputs) raise {
+  Kernel::new([t], fn(inputs) raise {
     let x = arg(inputs, 0)
     let xs = x.shape()
     if xs.length() < 2 {
@@ -1084,7 +1084,16 @@ fn prepare_batchnorm(info : NodeInfo) -> Kernel raise {
           "BatchNormalization: input \{i + 1} has \{p.size()} values, expected \{c} channels",
         )
       }
-      vals.push(p.to_f32_array())
+      vals.push(
+        match p.data() {
+          F32(a) => FixedArray::makei(a.length(), fn(i) { a[i].to_double() })
+          F64(a) => a
+          _ =>
+            raise OpError(
+              "BatchNormalization: input \{i + 1} must be a float tensor",
+            )
+        },
+      )
     }
     let scale = vals[0]
     let bias = vals[1]
@@ -1092,20 +1101,41 @@ fn prepare_batchnorm(info : NodeInfo) -> Kernel raise {
     let var_ = vals[3]
     let n = xs[0]
     let inner = x.size() / (if n * c == 0 { 1 } else { n * c })
-    let xv = x.to_f32_array()
-    let y = FixedArray::make(xv.length(), (0.0 : Float))
-    for ch in 0..<c {
-      let a = scale[ch].to_double() / (var_[ch].to_double() + eps).sqrt()
-      let b = bias[ch].to_double() - mean[ch].to_double() * a
-      let af = Float::from_double(a)
-      let bf = Float::from_double(b)
-      for img in 0..<n {
-        let off = (img * c + ch) * inner
-        for i in 0..<inner {
-          y[off + i] = xv[off + i] * af + bf
+    // float32: y = x * a + b with a and b rounded to float32 (unchanged);
+    // float64: the same in double
+    match x.data() {
+      F32(xv) => {
+        let y = FixedArray::make(xv.length(), (0.0 : Float))
+        for ch in 0..<c {
+          let a = scale[ch] / (var_[ch] + eps).sqrt()
+          let b = bias[ch] - mean[ch] * a
+          let af = Float::from_double(a)
+          let bf = Float::from_double(b)
+          for img in 0..<n {
+            let off = (img * c + ch) * inner
+            for i in 0..<inner {
+              y[off + i] = xv[off + i] * af + bf
+            }
+          }
         }
+        [tensor_new(xs, F32(y))]
       }
+      F64(xv) => {
+        let y = FixedArray::make(xv.length(), 0.0)
+        for ch in 0..<c {
+          let a = scale[ch] / (var_[ch] + eps).sqrt()
+          let b = bias[ch] - mean[ch] * a
+          for img in 0..<n {
+            let off = (img * c + ch) * inner
+            for i in 0..<inner {
+              y[off + i] = xv[off + i] * a + b
+            }
+          }
+        }
+        [tensor_new(xs, F64(y))]
+      }
+      _ =>
+        raise OpError("BatchNormalization: unsupported input type \{x.dtype()}")
     }
-    [tensor_new(xs, F32(y))]
   })
 }
