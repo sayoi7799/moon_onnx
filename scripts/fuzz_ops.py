@@ -6,7 +6,7 @@ onnxruntime, outputs compared.
     python scripts/fuzz_ops.py --count 20000 --seed 7        # a large local run
     python scripts/fuzz_ops.py --seed 7 --case 1234 --keep   # replay one graph
     python scripts/fuzz_ops.py --seed 7 --case 1234 --outputs t9 --save-regression NAME
-    python scripts/fuzz_ops.py --regenerate-regressions      # rebuild testdata/fuzz from the list
+    python scripts/fuzz_ops.py --regenerate-regressions      # recompute onnxruntime outputs of the saved regression graphs
 
 Regression tests. A graph that exposed a bug is saved, after the fix, with
 --save-regression: only the outputs named with --outputs are kept and every
@@ -14,6 +14,9 @@ node they do not need is removed. The model and inputs go to
 testdata/fuzz/NAME/, onnxruntime's outputs to testdata/expected/fuzz/NAME/,
 and the entry (NAME, seed, case, outputs, reason) to
 scripts/fuzz_regressions.txt; tests/fuzz runs them all on every backend.
+The saved model and inputs are the regression test: --regenerate-regressions
+only recomputes onnxruntime's outputs for them, so later changes to the
+generator (which renumber the random graphs) do not change the regressions.
 
 How a graph is built (graph i depends only on (seed, i)):
 * 1-3 graph inputs with random dtype (float32, float64, int32, int64, uint8,
@@ -33,7 +36,11 @@ negative integer exponents, indices always in range. NaN and infinity in
 floating-point data are allowed (they are well defined), except as input to
 ArgMax, ReduceMax and MaxPool: the spec does not say how NaN compares there,
 and onnxruntime is not consistent (ArgMax treats NaN as the maximum, ArgMax
-with select_last_index and ReduceMax skip it).
+with select_last_index and ReduceMax skip it). ReduceMean never reduces an
+empty set (undefined in the spec: numpy gives NaN, onnxruntime 0). Log, Sqrt,
+a Pow base and a float divisor only get computed values at least 1e-3 away
+from 0: a value within rounding error of 0 may be +tiny in one runtime and
+-tiny in the other, which turns -inf into NaN.
 
 Exactness. Two correct runtimes may differ in the last bits of anything
 computed with rounding (sums, products, exp, ...). Operators whose output
@@ -60,8 +67,11 @@ infinities in the same places. Results per graph: ok, mismatch, error
 process died). Anything but ok fails the run (exit code 1), with one
 exception: for a mismatch, ONNX's own reference implementation
 (onnx.reference) is asked as a third opinion. If onnxruntime disagrees with
-it and moon_onnx agrees with it, the graph is reported as "ort_deviation"
-(an onnxruntime quirk, listed but not a failure).
+it and moon_onnx agrees with it on every output where moon_onnx and
+onnxruntime differ, the graph is reported as "ort_deviation"
+(an onnxruntime quirk, listed but not a failure). Likewise, when moon_onnx
+raises an error and onnx.reference cannot run the graph either, it is
+reported as "reference_fails_too" (only onnxruntime accepts it).
 """
 
 import argparse
@@ -743,7 +753,7 @@ def t_pool(b):
     if b.rng.random() < 0.5:
         attrs["strides"] = [b.rng.randint(1, 2) for _ in sp]
     if b.rng.random() < 0.4:
-        attrs["pads"] = [b.rng.randint(0, kk - 1) for kk in k] * 2
+        attrs["pads"] = [b.rng.randint(0, kk - 1) for kk in k + k]
     elif b.rng.random() < 0.2:
         attrs["auto_pad"] = b.rng.choice(["SAME_UPPER", "SAME_LOWER", "VALID"])
     if b.rng.random() < 0.3:
@@ -752,7 +762,7 @@ def t_pool(b):
         # not with SAME_UPPER/SAME_LOWER: onnxruntime then computes the
         # padding as if the kernel were not dilated (see README)
         attrs["dilations"] = [b.rng.randint(1, 2) for _ in sp]
-    if op == "AveragePool" and b.rng.random() < 0.4:
+    if op == "AveragePool" and b.rng.random() < 0.5:
         attrs["count_include_pad"] = 1
     outs = [out]
     if op == "MaxPool" and x.dtype == np.float32 and b.rng.random() < 0.3:
@@ -984,6 +994,28 @@ def save_regression(name, model, feeds, outputs, expected):
         os.replace(os.path.join(d, f"output_{k}.pb"), os.path.join(e, f"output_{k}.pb"))
 
 
+def refresh_regression(name):
+    """Recomputes onnxruntime's outputs for a committed regression graph.
+    The model and inputs are kept as committed (seed and case in
+    scripts/fuzz_regressions.txt say where they came from), so later changes
+    to the generator do not change the regression graphs."""
+    d = os.path.join(ROOT, "testdata", "fuzz", name)
+    e = os.path.join(ROOT, "testdata", "expected", "fuzz", name)
+    model = onnx.load(os.path.join(d, "model.onnx"))
+    check(model)
+    ins, outs = [], []
+    with open(os.path.join(d, "meta.txt"), encoding="utf-8") as f:
+        for line in f:
+            kind, _, n = line.strip().partition(" ")
+            (ins if kind == "in" else outs).append(n)
+    feeds = {n: numpy_helper.to_array(onnx.load_tensor(os.path.join(d, f"input_{k}.pb"))) for k, n in enumerate(ins)}
+    shutil.rmtree(e, ignore_errors=True)
+    os.makedirs(e)
+    for k, (n, arr) in enumerate(zip(outs, run_ort(model, feeds, outs))):
+        with open(os.path.join(e, f"output_{k}.pb"), "wb") as f:
+            f.write(numpy_helper.from_array(np.asarray(arr), n).SerializeToString())
+
+
 def read_regressions():
     out = []
     if os.path.exists(REGRESSIONS):
@@ -1028,7 +1060,8 @@ def close(a, b):
 
 
 def reference_outputs(case_dir):
-    """onnx.reference outputs when they differ from onnxruntime's, else None."""
+    """The case with both onnxruntime's and onnx.reference's outputs, or None
+    if they agree or the reference cannot run it."""
     import warnings
     from onnx.reference import ReferenceEvaluator
     m = onnx.load(os.path.join(case_dir, "model.onnx"))
@@ -1046,7 +1079,7 @@ def reference_outputs(case_dir):
         return None
     if all(close(r, o) for r, o in zip(ref, ort_out)):
         return None
-    return m, feeds, outs, ref
+    return m, feeds, outs, ort_out, ref
 
 
 def reference_fails(case_dir):
@@ -1068,24 +1101,37 @@ def reference_fails(case_dir):
 
 def third_opinion(work, failures, backend, timeout):
     """Reclassifies mismatches where onnxruntime disagrees with onnx.reference
-    and moon_onnx agrees with the reference."""
+    and moon_onnx agrees with the reference. Decided output by output: only
+    an output that differs from onnxruntime's is checked against the
+    reference, because the reference has quirks of its own (its Slice does
+    not clamp `starts` as the spec says for negative steps)."""
     refdir = os.path.join(work, "reference")
     shutil.rmtree(refdir, ignore_errors=True)
     os.makedirs(refdir)
-    ids = []
-    for i, r in failures.items():
-        if not r.startswith("mismatch"):
-            continue
-        ro = reference_outputs(os.path.join(work, f"case_{i}"))
-        if ro is None:
-            continue
-        m, feeds, outs, ref = ro
-        write_case(os.path.join(refdir, f"case_{i}"), m, feeds, outs, list(zip(outs, ref)))
-        ids.append(i)
-    if not ids:
-        return {}
-    again = run_moon(refdir, ids, backend, timeout)
-    return {i: failures[i] for i in ids if again.get(i, "").startswith("ok")}
+    def mismatching_output(r):
+        return r.split(" ", 2)[1].rstrip(":") if r.startswith("mismatch ") else None
+
+    cases, replaced, deviations = {}, {}, {}
+    pending = {i: mismatching_output(r) for i, r in failures.items()}
+    while True:
+        ids = []
+        for i, name in pending.items():
+            if name is None or name in replaced.setdefault(i, set()):
+                continue  # not a mismatch, or it differs from the reference too
+            if i not in cases:
+                cases[i] = reference_outputs(os.path.join(work, f"case_{i}"))
+            if cases[i] is None:
+                continue
+            m, feeds, outs, ort_out, ref = cases[i]
+            replaced[i].add(name)
+            want = [(n, r if n in replaced[i] else o) for n, o, r in zip(outs, ort_out, ref)]
+            write_case(os.path.join(refdir, f"case_{i}"), m, feeds, outs, want)
+            ids.append(i)
+        if not ids:
+            return deviations
+        again = run_moon(refdir, ids, backend, timeout)
+        deviations.update({i: failures[i] for i in ids if again.get(i, "").startswith("ok")})
+        pending = {i: mismatching_output(again.get(i, "")) for i in ids}
 
 
 # --------------------------------------------------------------------- run
@@ -1151,8 +1197,8 @@ def main():
 
     if args.regenerate_regressions:
         entries = read_regressions()
-        for name, seed, case, keep, _ in entries:
-            save_regression(name, *regression_case(seed, case, keep))
+        for name, _, _, _, _ in entries:
+            refresh_regression(name)
         write_regression_manifest(entries)
         print(f"{len(entries)} regression graphs written")
         return
