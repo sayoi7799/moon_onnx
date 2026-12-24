@@ -34,7 +34,8 @@ jobs:
       - name: moon info leaves the committed interfaces unchanged
         run: |
           moon info
-          git diff --exit-code -- '*.mbti'
+          # the wording of the first line depends on the toolchain version
+          git diff --exit-code -I "^// Generated .*DON'T EDIT IT$" -- '*.mbti'
 
       - name: Every third-party data file has a license notice
         run: python3 scripts/check_third_party_notices.py
