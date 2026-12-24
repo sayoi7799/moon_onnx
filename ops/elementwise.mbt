@@ -262,19 +262,21 @@ fn prepare_clip(info : NodeInfo) -> Kernel raise {
     }
     let y : @tensor.Data = match x.data() {
       F32(a) => {
+        // absent bounds are numeric_limits::lowest() / max(), as the spec
+        // says (so -inf and +inf are clipped to the finite range)
         let l : Float = match lo {
           Some(v) => Float::from_double(v)
-          None => @float.neg_infinity
+          None => -@float.max_value
         }
         let h : Float = match hi {
           Some(v) => Float::from_double(v)
-          None => @float.infinity
+          None => @float.max_value
         }
         F32(clamp_f32(a, l, h))
       }
       F64(a) => {
-        let l = lo.unwrap_or(@double.neg_infinity)
-        let h = hi.unwrap_or(@double.infinity)
+        let l = lo.unwrap_or(-@double.max_value)
+        let h = hi.unwrap_or(@double.max_value)
         F64(
           map_f64(a, fn(v) {
             let v1 = if v < l { l } else { v }
@@ -289,7 +291,16 @@ fn prepare_clip(info : NodeInfo) -> Kernel raise {
       I32(a) => {
         let l = lo.map(fn(v) { v.to_int() }).unwrap_or(-2147483648)
         let h = hi.map(fn(v) { v.to_int() }).unwrap_or(2147483647)
-        I32(map_i32(a, fn(v) { if v < l { l } else if v > h { h } else { v } }))
+        I32(
+          map_i32(a, fn(v) {
+            let v1 = if v < l { l } else { v }
+            if v1 > h {
+              h
+            } else {
+              v1
+            }
+          }),
+        )
       }
       I64(a) => {
         // read int64 bounds exactly (not through Double)
@@ -301,7 +312,16 @@ fn prepare_clip(info : NodeInfo) -> Kernel raise {
           Some(m) => m.to_i64_array()[0]
           None => 9223372036854775807L
         }
-        I64(map_i64(a, fn(v) { if v < l { l } else if v > h { h } else { v } }))
+        I64(
+          map_i64(a, fn(v) {
+            let v1 = if v < l { l } else { v }
+            if v1 > h {
+              h
+            } else {
+              v1
+            }
+          }),
+        )
       }
       U8(a) => {
         let l = lo.map(fn(v) { v.to_int() }).unwrap_or(0)
@@ -309,7 +329,8 @@ fn prepare_clip(info : NodeInfo) -> Kernel raise {
         U8(
           FixedArray::makei(a.length(), fn(i) {
             let v = a[i].to_int()
-            let c = if v < l { l } else if v > h { h } else { v }
+            let v1 = if v < l { l } else { v }
+            let c = if v1 > h { h } else { v1 }
             c.to_byte()
           }),
         )

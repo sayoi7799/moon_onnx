@@ -96,7 +96,7 @@ fn parse_window(info : NodeInfo, kernel : FixedArray[Int32]) -> Window raise {
 fn resolve_window(
   w : Window,
   input : FixedArray[Int32],
-) -> (FixedArray[Int32], FixedArray[Int32], FixedArray[Int32]) raise {
+) -> (FixedArray[Int32], FixedArray[Int32], FixedArray[Int32]) {
   let k = w.kernel.length()
   let pb = FixedArray::make(k, 0)
   let pe = FixedArray::make(k, 0)
@@ -123,16 +123,17 @@ fn resolve_window(
           pb[i] = w.pads[i]
           pe[i] = w.pads[i + k]
         }
+        // span < 0 (kernel larger than the padded input) is allowed: the
+        // spec's formula then gives 0 outputs, or 1 in ceil mode when the
+        // first window still starts inside the input
         let span = n + pb[i] + pe[i] - eff
-        if span < 0 {
-          raise OpError(
-            "input spatial size \{n} (padded \{n + pb[i] + pe[i]}) is smaller than the kernel extent \{eff}",
-          )
-        }
         let mut o = if w.ceil_mode {
-          (span + s - 1) / s + 1
+          ceil_div(span, s) + 1
         } else {
-          span / s + 1
+          floor_div(span, s) + 1
+        }
+        if o < 0 {
+          o = 0
         }
         // In ceil mode the last window must start inside the input or the
         // begin padding (otherwise it would only cover end padding).
@@ -144,6 +145,22 @@ fn resolve_window(
     }
   }
   (pb, pe, out)
+}
+
+///|
+/// Division rounding towards negative infinity (b > 0).
+fn floor_div(a : Int32, b : Int32) -> Int32 {
+  if a >= 0 {
+    a / b
+  } else {
+    -((-a + b - 1) / b)
+  }
+}
+
+///|
+/// Division rounding towards positive infinity (b > 0).
+fn ceil_div(a : Int32, b : Int32) -> Int32 {
+  -floor_div(-a, b)
 }
 
 ///|
@@ -763,8 +780,10 @@ fn pool(
               best.to_int().to_byte()
             }
           } else {
+            // a window with no input element (only padding): the spec does
+            // not say; onnxruntime gives numeric_limits::lowest(), so do we
             yf[out_i] = if best_idx < 0 {
-              @float.neg_infinity
+              -@float.max_value
             } else {
               Float::from_double(best)
             }
@@ -945,7 +964,15 @@ fn pool2d_f32(
               }
             }
           }
-          yf.unsafe_set(out_i, best)
+          // only padding in the window: lowest(), as in the generic path
+          yf.unsafe_set(
+            out_i,
+            if best_y < 0 {
+              -@float.max_value
+            } else {
+              best
+            },
+          )
           let flat = if best_y < 0 {
             -1
           } else if col_major {
@@ -1016,9 +1043,9 @@ fn prepare_global_average_pool(info : NodeInfo) -> Kernel raise {
 /// Inference-mode batch normalization:
 /// y = (x - mean) / sqrt(var + epsilon) * scale + B, per channel (dim 1).
 fn prepare_batchnorm(info : NodeInfo) -> Kernel raise {
-  ignore(expect_type(info, 0, [F32]))
+  let t = expect_type(info, 0, [F32, F64])
   for i in 1..<5 {
-    same_type(info, i, F32)
+    same_type(info, i, t)
   }
   if info.since < 7 && !info.attrs.flag("is_test", false) {
     raise OpError(
@@ -1037,7 +1064,7 @@ fn prepare_batchnorm(info : NodeInfo) -> Kernel raise {
     )
   }
   let eps = info.attrs.float("epsilon", 1.0e-5).to_double()
-  Kernel::new([F32], fn(inputs) raise {
+  Kernel::new([t], fn(inputs) raise {
     let x = arg(inputs, 0)
     let xs = x.shape()
     if xs.length() < 2 {
@@ -1057,7 +1084,16 @@ fn prepare_batchnorm(info : NodeInfo) -> Kernel raise {
           "BatchNormalization: input \{i + 1} has \{p.size()} values, expected \{c} channels",
         )
       }
-      vals.push(p.to_f32_array())
+      vals.push(
+        match p.data() {
+          F32(a) => FixedArray::makei(a.length(), fn(i) { a[i].to_double() })
+          F64(a) => a
+          _ =>
+            raise OpError(
+              "BatchNormalization: input \{i + 1} must be a float tensor",
+            )
+        },
+      )
     }
     let scale = vals[0]
     let bias = vals[1]
@@ -1065,20 +1101,41 @@ fn prepare_batchnorm(info : NodeInfo) -> Kernel raise {
     let var_ = vals[3]
     let n = xs[0]
     let inner = x.size() / (if n * c == 0 { 1 } else { n * c })
-    let xv = x.to_f32_array()
-    let y = FixedArray::make(xv.length(), (0.0 : Float))
-    for ch in 0..<c {
-      let a = scale[ch].to_double() / (var_[ch].to_double() + eps).sqrt()
-      let b = bias[ch].to_double() - mean[ch].to_double() * a
-      let af = Float::from_double(a)
-      let bf = Float::from_double(b)
-      for img in 0..<n {
-        let off = (img * c + ch) * inner
-        for i in 0..<inner {
-          y[off + i] = xv[off + i] * af + bf
+    // float32: y = x * a + b with a and b rounded to float32 (unchanged);
+    // float64: the same in double
+    match x.data() {
+      F32(xv) => {
+        let y = FixedArray::make(xv.length(), (0.0 : Float))
+        for ch in 0..<c {
+          let a = scale[ch] / (var_[ch] + eps).sqrt()
+          let b = bias[ch] - mean[ch] * a
+          let af = Float::from_double(a)
+          let bf = Float::from_double(b)
+          for img in 0..<n {
+            let off = (img * c + ch) * inner
+            for i in 0..<inner {
+              y[off + i] = xv[off + i] * af + bf
+            }
+          }
         }
+        [tensor_new(xs, F32(y))]
       }
+      F64(xv) => {
+        let y = FixedArray::make(xv.length(), 0.0)
+        for ch in 0..<c {
+          let a = scale[ch] / (var_[ch] + eps).sqrt()
+          let b = bias[ch] - mean[ch] * a
+          for img in 0..<n {
+            let off = (img * c + ch) * inner
+            for i in 0..<inner {
+              y[off + i] = xv[off + i] * a + b
+            }
+          }
+        }
+        [tensor_new(xs, F64(y))]
+      }
+      _ =>
+        raise OpError("BatchNormalization: unsupported input type \{x.dtype()}")
     }
-    [tensor_new(xs, F32(y))]
   })
 }

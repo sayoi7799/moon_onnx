@@ -398,7 +398,7 @@ pytorch-converted 测试（`onnx/backend/test/data/pytorch-converted`）：只�
 
 ## 测试
 
-CI（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)）在 Linux、macOS、Windows 上，对 js、wasm-gc、native 三个后端分别运行 `moon check --deny-warn`、`moon build` 和 `moon test`，五个模型全部下载（有整模型测试被跳过就判为失败）。lint job 检查 `moon fmt --check`、`moon info` 不改变已提交的 `.mbti` 文件，以及第三方声明。第三个 job 重新生成全部测试数据（见下文）。改动记录见 [CHANGELOG.md](CHANGELOG.md)。
+CI（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)）在 Linux、macOS、Windows 上，对 js、wasm-gc、native 三个后端分别运行 `moon check --deny-warn`、`moon build` 和 `moon test`，五个模型全部下载（有整模型测试被跳过就判为失败）。lint job 检查 `moon fmt --check`、`moon info` 不改变已提交的 `.mbti` 文件，以及第三方声明。第三个 job 重新生成全部测试数据（见下文），第四个 job 在每个后端上用 200 个随机图跑差分测试（见下一节）。改动记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 `moon test --target js|wasm-gc|native` 包括：
 
@@ -408,8 +408,60 @@ CI（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)）在 Linux、macOS�
 4. **跨后端**：每个后端都与同一组 onnxruntime / ONNX 参考值对照。
 5. **分词器**：`text` 包与 Hugging Face tokenizers 逐步对照，共 439 个输入。
 6. **边界情况**：截断和损坏的模型文件（2 KB 以内的每一个前缀），不支持的算子、域、属性、数据类型和 opset，环和未定义的值，输入类型/维数/某一维/符号维度不匹配，指出节点的运行时错误，以及空张量。
+7. **差分测试回归**：每个曾经暴露过 bug 的随机图（见下一节），期望输出来自 onnxruntime。
 
 测试数据尽量以 `.mbt` 文件的形式嵌入，这样每个后端都能运行。较大的模型在测试时从磁盘读取；借助 `fileio`，wasm-gc 也能通过 moonrun 读取文件。
+
+## 差分测试
+
+官方测试只在少量手工挑选的用例上检查单个算子。[`scripts/fuzz_ops.py`](scripts/fuzz_ops.py) 检查没人挑过的组合：它随机生成小的 ONNX 计算图（1–3 个输入、1–6 个节点，从 48 个已支持的算子中抽取，数据类型、形状、属性、广播和 opset 11–21 都是随机的），分别用 moon_onnx（[`fuzz/runner`](fuzz/runner/main.mbt)）和 onnxruntime 1.31.1 运行，比较每一个输出。第 *i* 个图只取决于 (种子, *i*)，所以任何图都能重放。CI 每次推送都在三个后端上跑同样的 200 个图，大批量在本地跑：
+
+```bash
+python scripts/fuzz_ops.py --count 200 --backend js        # CI 跑的就是这个（另有 native、wasm-gc）
+python scripts/fuzz_ops.py --count 10000 --seed 1          # 大批量，native 上约 4 分钟
+python scripts/fuzz_ops.py --seed 1 --case 1234 --keep     # 重放某一个图
+```
+
+**只生成合法的图。** 图是一个节点一个节点长出来的：候选节点只有在当前部分图通过 `onnx.checker`（full check）、严格形状推断，并且 onnxruntime 能运行时才保留，否则丢弃、重新抽取。因为每个中间值都是已知的，后续节点还会避开规范未定义结果的输入：整数除以零，把 NaN/inf/越界值 Cast 成整数，越界索引，ArgMax/ReduceMax/MaxPool 里的 NaN，对空集做 ReduceMean，以及 Log、Sqrt、Pow、Div 中与 0 只差舍入误差的计算值。末位一变输出就跳变的算子（Equal、ArgMax、Cast 到整数、Where 的条件）只接收精确计算出来的输入。
+
+**onnxruntime 报错或结果不同时怎么办。** onnxruntime 跑不了的节点在建图时就丢弃并计数，从不参与比较。浮点数按 1e-4 + 1e-3·|期望值| 比较；整数、布尔值、形状以及 NaN 和无穷的位置要求完全一致。出现不一致时，再请 ONNX 自带的参考实现（`onnx.reference`）当第三方：如果 onnxruntime 与它不同而 moon_onnx 与它一致，这个图记为 onnxruntime 的偏差，不算失败。如果某个图让 MoonBit 进程崩溃，会把它单独重跑一次，从而指出是哪一个图。
+
+**结果。** 两批各 10,000 个图（种子 1 和 2，native，共 69,990 个节点）：比较了 19,991 个，19,960 个一致，moon_onnx 失败 0 个，另有 31 个是 onnxruntime 自己有偏差（见下表）；其余 9 个没能生成合法的图。建图过程中，346 个候选节点因不合法被丢弃，1,065 个因 onnxruntime 跑不了被丢弃。CI 那批图在 native、wasm-gc、js 上全部通过（比较 199 个，全部一致；1 个没能生成）。
+
+**发现的 bug。** 共 6 个，全部已修复；对应的图现在是 [`tests/fuzz`](tests/fuzz) 里的回归测试（清单：[`scripts/fuzz_regressions.txt`](scripts/fuzz_regressions.txt)；详情见 [docs/bugs-found.md](docs/bugs-found.md)）。表中的图编号是发现时那一版生成器的编号；生成器之后的改动会让随机图重新编号，所以回归测试以保存下来的模型文件为准。
+
+| Bug | 由哪个图发现 | 修复 |
+|---|---|---|
+| 池化核比加 padding 后的输入还大时，MaxPool/AveragePool 报错（按规范应输出 0 个值，ceil 模式下为 1 个） | 默认种子，图 27、78 | db31ea4 |
+| BatchNormalization 拒绝 float64，而本 README 写着支持 | 默认种子，图 42 | 4f2e618 |
+| 整数 Clip 在 min > max 时返回 min（浮点 Clip 和 onnxruntime 返回 max） | 默认种子，图 207 | 4531dd8 |
+| 没有给上下界的 Clip 让 ±inf 原样通过（规范规定默认值是 lowest()/max()） | 种子 2，图 3326 | 6064a5d |
+| 对长度为 0 的轴做负步长 Slice 得到长度 1：形状错误，或者越界读取导致 native 后端崩溃 | 种子 1，图 3047、2373 | fd99135 |
+| 只落在 padding 里的 MaxPool 窗口输出 -inf；规范没有规定，onnxruntime 给出 lowest()，现在 moon_onnx 与之一致 | 种子 1，图 5972 | 615fe26 |
+
+把这 6 处修复撤掉后，同一个生成器在种子 1 的 9,995 个图里有 142 个失败，其中 2 个是崩溃。
+
+**发现的 onnxruntime 偏差**（20,000 个图中有 31 个，不算失败）：
+
+| 偏差 | 图数 |
+|---|---:|
+| MaxPool/AveragePool 的核比加 padding 后的输入还大且步长大于 1：onnxruntime 把负的商向 0 取整，输出 1 个值；按规范向下取整，`onnx.reference` 和 moon_onnx 都输出 0 个 | 25，另有 1 个因此只有 onnxruntime 能跑 |
+| LogSoftmax 的轴上有 NaN：onnxruntime 在其他位置返回有限值；`onnx.reference` 和 moon_onnx 整个轴都是 NaN | 3 |
+| Gemm 的内侧维度为 0：onnxruntime 直接返回 C，没有乘 `beta` | 1 |
+| AveragePool 的窗口只落在 padding 里（0/0，规范没有定义）：onnxruntime 给 0，`onnx.reference` 和 moon_onnx 给 NaN | 1 |
+
+**它抓得住 bug 吗？** [`scripts/fuzz_mutants.py`](scripts/fuzz_mutants.py) 每次往 MoonBit 源码里注入一个已知 bug，跑一遍 CI 那批图（200 个，native），并跑其余的 `moon test` 作对照：
+
+| 注入的 bug | 抓到它的随机图 | `moon test` 能否抓到 |
+|---|---:|:---:|
+| GEMM：m 不是 4 的倍数时，剩余行符号写错 | 29 / 199 | 能 |
+| 广播：长度为 1 的维度不广播 | 36 / 199 | 能 |
+| Slice：负步长时永远取不到下标 0 | 7 / 199 | **不能** |
+| AveragePool：count_include_pad 忽略前侧 padding | **0 / 199** | 能 |
+| Where：float32 的两个分支写反 | 12 / 199 | 能 |
+| Gather：负索引差一 | 12 / 199 | 能 |
+
+两者互补：Slice 那个 bug 能通过其余所有测试；AveragePool 那个 bug 需要的组合很少见，4,996 个随机图里只有 6 个碰到，但官方测试覆盖了它。
 
 ## 重新生成测试数据
 

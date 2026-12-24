@@ -34,7 +34,8 @@ jobs:
       - name: moon info leaves the committed interfaces unchanged
         run: |
           moon info
-          git diff --exit-code -- '*.mbti'
+          # the wording of the first line depends on the toolchain version
+          git diff --exit-code -I "^// Generated .*DON'T EDIT IT$" -- '*.mbti'
 
       - name: Every third-party data file has a license notice
         run: python3 scripts/check_third_party_notices.py
@@ -139,3 +140,43 @@ jobs:
         run: |
           moon update
           bash scripts/regenerate_all.sh
+
+  fuzz:
+    name: differential tests (200 random graphs, ${{ matrix.target }})
+    needs: lint
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [native, wasm-gc, js]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install MoonBit
+        run: |
+          # the installer downloads the toolchain; retry transient network failures
+          for i in 1 2 3; do
+            curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash && break
+            [ "$i" = 3 ] && exit 1
+            sleep 15
+          done
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Install pinned onnx / onnxruntime
+        run: python -m pip install -r scripts/requirements.txt
+
+      - name: Fetch the mooncakes registry index
+        run: moon update
+
+      # fixed seed: the same 200 graphs on every run; fails on any mismatch,
+      # error or crash that onnx.reference does not side with
+      - name: moon_onnx vs onnxruntime on 200 random graphs
+        run: python scripts/fuzz_ops.py --count 200 --backend ${{ matrix.target }}

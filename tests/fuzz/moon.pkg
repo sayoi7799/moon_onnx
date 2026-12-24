@@ -1,0 +1,9 @@
+// Regression graphs found by the differential tests (test-only package).
+
+import {
+  "sayoi7799/moon_onnx/tensor",
+  "sayoi7799/moon_onnx/runtime",
+  "sayoi7799/moon_onnx/fileio",
+  "sayoi7799/moon_onnx/fuzz/check",
+  "moonbitlang/core/encoding/utf8",
+} for "wbtest"

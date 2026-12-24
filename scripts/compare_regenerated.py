@@ -5,7 +5,9 @@ exception: testdata/expected/**/*.pb are float32 outputs of onnxruntime,
 whose CPU kernels are chosen by instruction set, so the last bits can differ
 between machines. Those are compared numerically:
 |new - committed| <= 1e-5 * max(1, |committed|), and the top-5 classes must
-be identical. The largest difference is printed.
+be identical (except for the random graphs in testdata/expected/fuzz/);
+NaN and infinities must sit at the same positions. The largest difference
+is printed.
 
 web/synset.txt is a verbatim upstream copy and must keep its pinned sha256.
 
@@ -51,15 +53,23 @@ def main():
             if old.shape != new.shape:
                 errors.append(f"{path}: shape {new.shape} != committed {old.shape}")
                 continue
-            diff = np.abs(new - old)
-            limit = REL_TOL * np.maximum(1.0, np.abs(old))
+            # NaN and infinities (in the differential-test regressions) must
+            # match exactly; finite values within the tolerance
+            special = ~np.isfinite(old) | ~np.isfinite(new)
+            if not np.array_equal(old[special], new[special], equal_nan=True):
+                errors.append(f"{path}: NaN / infinity positions differ from the committed file")
+                continue
+            diff = np.where(special, 0.0, np.abs(np.where(special, 0.0, new - old)))
+            limit = REL_TOL * np.maximum(1.0, np.abs(np.where(special, 0.0, old)))
             worst = max(worst, float(diff.max()) if diff.size else 0.0)
             if not np.all(diff <= limit):
                 errors.append(f"{path}: max difference {diff.max():.3e} exceeds the 1e-5 relative tolerance")
-            top_old = np.argsort(-old.reshape(-1), kind="stable")[:5].tolist()
-            top_new = np.argsort(-new.reshape(-1), kind="stable")[:5].tolist()
-            if top_old != top_new:
-                errors.append(f"{path}: top-5 {top_new} != committed {top_old}")
+            # top-5 matters for the model outputs, not for random fuzz graphs
+            if not path.startswith("testdata/expected/fuzz/"):
+                top_old = np.argsort(-old.reshape(-1), kind="stable")[:5].tolist()
+                top_new = np.argsort(-new.reshape(-1), kind="stable")[:5].tolist()
+                if top_old != top_new:
+                    errors.append(f"{path}: top-5 {top_new} != committed {top_old}")
             tolerated += 1
         else:
             errors.append(f"{path}: differs from the committed file")
