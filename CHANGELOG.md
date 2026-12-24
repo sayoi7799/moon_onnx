@@ -6,7 +6,24 @@ All notable changes to moon_onnx. The format follows
 
 ## [Unreleased]
 
+### Fixed
+Found by the new differential tests (details in `docs/bugs-found.md`):
+- MaxPool and AveragePool accept a kernel wider than the padded input
+  instead of raising an error.
+- BatchNormalization accepts float64.
+- Integer Clip with min > max returns max, like float Clip and onnxruntime.
+- Clip without bounds clips infinities to the finite range, as the spec says.
+- Slice with a negative step on a size-0 axis gives length 0 (it gave a
+  wrong shape, or read out of bounds and crashed the native backend).
+- A MaxPool window holding only padding gives the lowest float, as
+  onnxruntime does, instead of -inf.
+
 ### Added
+- Differential tests (`scripts/fuzz_ops.py`, `fuzz/`): random small ONNX
+  graphs run by moon_onnx and onnxruntime, outputs compared. CI runs 200
+  graphs on each backend; graphs that exposed a bug are regression tests in
+  `tests/fuzz`. `scripts/fuzz_mutants.py` measures what they catch by
+  injecting known bugs.
 - Browser demo: a "语义搜索" (semantic search) tab. Pure MoonBit runs a
   text model locally in the browser; nothing leaves the device. On first
   open it downloads all-MiniLM-L6-v2 (90 MB) with a progress bar, embeds the

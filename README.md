@@ -543,7 +543,8 @@ macOS and Windows, for each of the js, wasm-gc and native backends:
 downloaded (a skipped model test fails the job). A lint job checks
 `moon fmt --check`, that `moon info` leaves the committed `.mbti` files
 unchanged, and the third-party notices. A third job regenerates all test data
-(see below). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+(see below), and a fourth runs the differential tests (next section) on 200
+random graphs per backend. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 `moon test --target js|wasm-gc|native` runs:
 
@@ -565,10 +566,103 @@ unchanged, and the third-party notices. A third job regenerates all test data
    2 KB), unsupported operators, domains, attributes, dtypes and opsets,
    cycles and undefined values, input dtype/rank/dimension/symbolic-dimension
    mismatches, runtime errors that name the node, and empty tensors.
+7. **fuzz regressions**: every random graph that once exposed a bug
+   (next section), with onnxruntime's outputs.
 
 Test data is embedded as `.mbt` files where practical, so it runs on every
 backend. The larger models are read from disk at test time; `fileio` makes
 this work on wasm-gc as well, through moonrun.
+
+## Differential testing
+
+The official tests check each operator on a few hand-picked cases.
+[`scripts/fuzz_ops.py`](scripts/fuzz_ops.py) checks combinations nobody
+picked: it builds small random ONNX graphs (1-3 inputs, 1-6 nodes drawn
+from 48 supported operators, random dtypes, shapes, attributes, broadcasting
+and opsets 11-21), runs each through moon_onnx
+([`fuzz/runner`](fuzz/runner/main.mbt)) and onnxruntime 1.31.1, and
+compares every output. Graph *i* depends only on (seed, *i*), so any graph
+can be replayed. CI runs the same 200 graphs on every push, on each backend;
+large batches run locally:
+
+```bash
+python scripts/fuzz_ops.py --count 200 --backend js        # what CI runs (also native, wasm-gc)
+python scripts/fuzz_ops.py --count 10000 --seed 1          # a large batch, ~4 min on native
+python scripts/fuzz_ops.py --seed 1 --case 1234 --keep     # replay one graph
+```
+
+**Valid graphs only.** A graph grows one node at a time, and a candidate
+node is kept only if the partial graph passes `onnx.checker` (full check),
+strict shape inference, and an onnxruntime run; otherwise it is dropped and
+another drawn. Because every intermediate value is then known, later nodes
+also avoid inputs whose result the spec leaves undefined: integer division
+by zero, Cast of NaN/inf/out-of-range values to integers, out-of-range
+indices, NaN in ArgMax/ReduceMax/MaxPool, ReduceMean over an empty set, and
+computed values within rounding error of 0 in Log, Sqrt, Pow and Div.
+Operators whose output jumps on a last-bit difference (Equal, ArgMax, Cast
+to integer, Where's condition) only get exactly computed inputs.
+
+**When onnxruntime fails or disagrees.** A node that onnxruntime cannot
+run is dropped while building and counted, never compared. Floats are
+compared within 1e-4 + 1e-3·|expected|; integers, booleans, shapes and the
+positions of NaN and infinities exactly. On a mismatch ONNX's reference
+implementation (`onnx.reference`) is asked: if onnxruntime differs from it
+and moon_onnx agrees with it, the graph is listed as an onnxruntime
+deviation, not a failure. A graph that makes the MoonBit process die is
+rerun alone, so the crashing graph is named.
+
+**Results.** Two batches of 10,000 graphs (seeds 1 and 2, native, 69,990
+nodes): 19,991 compared, 19,960 equal, 0 moon_onnx failures, and 31 where
+onnxruntime itself differs (below); for the other 9 no valid graph was
+found. While building, 346 candidate nodes were dropped as invalid and 1,065
+because onnxruntime could not run them. The CI batch passes on native,
+wasm-gc and js (199 compared, all equal; 1 not generated).
+
+**Bugs found.** Six, all fixed; each graph is now a regression test in
+[`tests/fuzz`](tests/fuzz) (list: [`scripts/fuzz_regressions.txt`](scripts/fuzz_regressions.txt);
+details in [docs/bugs-found.md](docs/bugs-found.md)). The graph numbers are
+those of the generator at the time of the find; later generator changes
+renumber the random graphs, so the saved model files, not the numbers, are
+the regression tests.
+
+| Bug | Found by | Fix |
+|---|---|---|
+| MaxPool/AveragePool raised an error when the kernel is wider than the padded input (the spec gives 0 outputs, or 1 in ceil mode) | default seed, graphs 27, 78 | db31ea4 |
+| BatchNormalization rejected float64, although this README listed it | default seed, graph 42 | 4f2e618 |
+| Integer Clip with min > max returned min (float Clip and onnxruntime: max) | default seed, graph 207 | 4531dd8 |
+| Clip without bounds let ±inf through (the spec's defaults are lowest()/max()) | seed 2, graph 3326 | 6064a5d |
+| Slice with a negative step on a size-0 axis gave length 1: wrong shape, or an out-of-bounds read that crashed the native backend | seed 1, graphs 3047, 2373 | fd99135 |
+| MaxPool window lying only in padding gave -inf; the spec says nothing, onnxruntime gives lowest(), now so does moon_onnx | seed 1, graph 5972 | 615fe26 |
+
+With these six fixes reverted, the same generator fails on 142 of the 9,995 graphs of
+seed 1, two of them crashes.
+
+**onnxruntime deviations found** (31 graphs of the 20,000; not
+counted as failures):
+
+| Deviation | Graphs |
+|---|---:|
+| MaxPool/AveragePool with a kernel wider than the padded input and stride > 1: onnxruntime rounds the negative quotient towards 0 and gives 1 output; the spec's floor, `onnx.reference` and moon_onnx give 0 | 25, plus 1 that then only runs in onnxruntime |
+| LogSoftmax with a NaN on the axis: onnxruntime returns finite values next to it; `onnx.reference` and moon_onnx return NaN for the whole axis | 3 |
+| Gemm with an inner dimension of 0: onnxruntime returns C without multiplying by `beta` | 1 |
+| AveragePool window holding only padding (0/0, undefined in the spec): onnxruntime gives 0, `onnx.reference` and moon_onnx NaN | 1 |
+
+**Does it catch bugs?** [`scripts/fuzz_mutants.py`](scripts/fuzz_mutants.py)
+injects one known bug at a time into the MoonBit sources, runs the CI batch
+(200 graphs, native) and, for comparison, the rest of `moon test`:
+
+| Injected bug | Random graphs that catch it | `moon test` catches it |
+|---|---:|:---:|
+| GEMM: wrong sign in the rows left over when m is not a multiple of 4 | 29 / 199 | yes |
+| Broadcasting: size-1 dimensions are not broadcast | 36 / 199 | yes |
+| Slice: with a negative step, index 0 is never reached | 7 / 199 | **no** |
+| AveragePool: count_include_pad ignores the begin padding | **0 / 199** | yes |
+| Where: float32 branches swapped | 12 / 199 | yes |
+| Gather: negative indices off by one | 12 / 199 | yes |
+
+The two complement each other: the Slice bug passes every other test, and
+the AveragePool bug needs a combination so rare that only 6 of 4,996 random
+graphs hit it, while an official test covers it.
 
 ## Regenerating the test data
 
