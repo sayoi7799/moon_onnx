@@ -6,6 +6,12 @@ All notable changes to moon_onnx. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-28
+
+Runs a real text model (all-MiniLM-L6-v2, with its own tokenizer), is about
+twice as fast, and fixes six bugs found by differential testing.
+Operators: 49 (was 46).
+
 ### Fixed
 Found by the new differential tests (details in `docs/bugs-found.md`):
 - MaxPool and AveragePool accept a kernel wider than the padded input
@@ -59,9 +65,11 @@ Found by the new differential tests (details in `docs/bugs-found.md`):
   checked against `math.erf` over [-7, 7] and special values.
 - CI runs on Linux, macOS and Windows for each of the js, wasm-gc and native
   backends: `moon check --deny-warn`, `moon build` and `moon test`, with all
-  four whole-model tests (none may be skipped).
+  five models (none may be skipped).
 - CI lint job: `moon fmt --check`, `moon info` with no change to the
-  committed `.mbti` interfaces, and the third-party notices check.
+  committed `.mbti` interfaces, the third-party notices check, and
+  `scripts/check_docs.py` (operator tables, test totals and version in the
+  documents agree with the code).
 - CI regenerate job: `scripts/regenerate_all.sh` rebuilds every generated
   test file with the pinned onnx 1.22.0 / onnxruntime 1.31.1 and
   `scripts/compare_regenerated.py` checks it against the repository
@@ -75,7 +83,7 @@ Found by the new differential tests (details in `docs/bugs-found.md`):
   process. Results in `bench/results/`, wrong results of matrixlt/onnx as
   minimal reproductions in `docs/matrixlt-findings.md`, and a measured
   comparison section in both READMEs. moon_onnx: 0 wrong results without an
-  error on 1,792 runnable tests. Not part of the published package.
+  error on 1,792 runnable tests, 427 correct. Not part of the published package.
 - `scripts/fetch_test_data.py --all` downloads every node test (for the
   comparison), and retries transient download errors.
 - Conv + BatchNormalization pairs are folded into the Conv weights when a
@@ -94,13 +102,15 @@ Found by the new differential tests (details in `docs/bugs-found.md`):
   check per call and four output rows per pass, depthwise convolution,
   2-D MaxPool/AveragePool and im2col without bounds tests inside the image,
   one reused im2col buffer, plain loops for Relu and Clip. Single thread,
-  release, ResNet-18: native 1,073 → 394 ms, wasm-gc 904 → 536 ms, js
-  2,857 → 1,217 ms; SqueezeNet and MobileNetV2 are 1.5–2.6× faster. Each
+  release, ResNet-18: native 1,020 → 388 ms, wasm-gc 901 → 547 ms, js
+  3,366 → 1,213 ms; SqueezeNet and MobileNetV2 are 1.4–2.3× faster. Each
   kernel has a white-box test that compares it bit for bit with the old loop.
 - Constants that no step reads (such as the original weights of a folded
   Conv + BatchNormalization) are no longer kept in memory.
 
 ## [0.1.1] - 2026-12-08
+
+Not published on mooncakes.io; its changes first ship there with 0.2.0.
 
 ### Fixed
 - The mooncakes.io package now contains `THIRD_PARTY_NOTICES.md` and the
@@ -147,6 +157,7 @@ First release on mooncakes.io.
 - Browser demo on wasm-gc (handwritten digits and image classification),
   deployed to GitHub Pages.
 
-[Unreleased]: https://github.com/sayoi7799/moon_onnx/compare/dfcfa03...HEAD
+[Unreleased]: https://github.com/sayoi7799/moon_onnx/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/sayoi7799/moon_onnx/compare/dfcfa03...v0.2.0
 [0.1.1]: https://github.com/sayoi7799/moon_onnx/compare/13b3d4b...dfcfa03
 [0.1.0]: https://github.com/sayoi7799/moon_onnx/tree/13b3d4b

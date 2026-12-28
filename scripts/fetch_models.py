@@ -53,7 +53,7 @@ def fetch(url, dest, sha):
         return
     print("downloading", url)
     req = urllib.request.Request(url, headers={"User-Agent": "moon_onnx-model-fetch"})
-    with urllib.request.urlopen(req) as r, open(dest + ".part", "wb") as f:
+    with urllib.request.urlopen(req, timeout=60) as r, open(dest + ".part", "wb") as f:
         while chunk := r.read(1 << 20):
             f.write(chunk)
     got = sha256_file(dest + ".part")
