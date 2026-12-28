@@ -19,6 +19,11 @@ pinned Python environment (scripts/requirements.txt), git, node.
 Results go to bench/results/.
 
 Run: .cache/venv/Scripts/python bench/compare_matrixlt/run.py [--skip-tests] [--skip-models]
+         [--tests-engines ours] [--skip-js-simd]
+
+--tests-engines A,B  rerun the official tests for these engines only and keep the
+                     other columns of official_tests.csv (for unchanged versions)
+--skip-js-simd       do not rerun the matrixlt Simd backend on js (it times out)
 """
 
 import base64
@@ -329,6 +334,10 @@ def models(artifacts_by_target, runs, csv_path):
 # ------------------------------------------------------------------ main
 
 
+def option(name):
+    return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else None
+
+
 def main():
     os.makedirs(RESULTS, exist_ok=True)
     targets = ["native", "wasm-gc", "js"]
@@ -345,15 +354,27 @@ def main():
         "mt-head-simd": ("head", "mt-simd"),
     }
     if "--skip-tests" not in sys.argv:
-        native = {e: (built[(v, "native")], h) for e, (v, h) in engines.items()}
+        path = os.path.join(RESULTS, "official_tests.csv")
+        only = option("--tests-engines")
+        rerun = only.split(",") if only else list(engines)
+        native = {e: (built[(v, "native")], h) for e, (v, h) in engines.items() if e in rerun}
         rows = official_tests(native)
-        with open(os.path.join(RESULTS, "official_tests.csv"), "w", newline="", encoding="utf-8") as f:
+        if len(rerun) < len(engines):
+            with open(path, encoding="utf-8") as f:
+                old = {(r["suite"], r["test"]): r for r in csv.DictReader(f)}
+            for r in rows:
+                for e in engines:
+                    if e not in rerun:
+                        o = old[(r["suite"], r["test"])]
+                        r[e] = (o[f"{e}_status"], o[f"{e}_detail"])
+        with open(path, "w", newline="", encoding="utf-8") as f:
             w = csv.writer(f)
             w.writerow(["suite", "test", "family", "in_moon_onnx_mvp_family", *[f"{e}_{k}" for e in engines for k in ("status", "detail")]])
             for r in rows:
                 w.writerow([r["suite"], r["test"], r["family"], r["mvp_family"], *[x for e in engines for x in r[e]]])
     if "--skip-models" not in sys.argv:
-        by_target = {t: {e: (built[(v, t)], h) for e, (v, h) in engines.items()} for t in targets}
+        by_target = {t: {e: (built[(v, t)], h) for e, (v, h) in engines.items()
+                         if not (t == "js" and e.endswith("simd") and "--skip-js-simd" in sys.argv)} for t in targets}
         models(by_target, runs=5, csv_path=os.path.join(RESULTS, "models.csv"))
     print("results in bench/results/")
 

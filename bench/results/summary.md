@@ -8,7 +8,7 @@ All node tests (1765) and pytorch-converted tests (82), test_data_set_0, native 
 
 | Engine | correct | **wrong, no error** | correct only at atol 1e-4 | rejected at load | error at run time | crash / timeout |
 |---|---:|---:|---:|---:|---:|---:|
-| moon_onnx | 421 | **0** | 0 | 1367 | 4 | 0 |
+| moon_onnx | 427 | **0** | 0 | 1361 | 4 | 0 |
 | matrixlt 0.2.0 (Scalar) | 298 | **14** | 0 | 1369 | 111 | 0 |
 | matrixlt 0.2.0 (Simd) | 297 | **15** | 0 | 1369 | 111 | 0 |
 | matrixlt HEAD 7e8c535 (Scalar) | 1107 | **15** | 0 | 632 | 38 | 0 |
@@ -38,19 +38,19 @@ All node tests (1765) and pytorch-converted tests (82), test_data_set_0, native 
 
 | Model | backend | moon_onnx | matrixlt 0.2.0 (Scalar) | matrixlt 0.2.0 (Simd) | matrixlt HEAD 7e8c535 (Scalar) | matrixlt HEAD 7e8c535 (Simd) |
 |---|---|---:|---:|---:|---:|---:|
-| mnist-12 | native | 0.8 ms | 0.7 ms | 0.2 ms | 0.3 ms | 0.2 ms |
-| mnist-12 | wasm-gc | 1.2 ms | 1.5 ms | 1.7 ms | 3.2 ms | 3.3 ms |
-| mnist-12 | js | 6.5 ms | 5.2 ms | 103.0 ms | 5.7 ms | 100.2 ms |
-| squeezenet1.1-7 | native | 220.7 ms | — | — | 86.5 ms | 24.3 ms |
-| squeezenet1.1-7 | wasm-gc | 204.2 ms | — | — | 223.7 ms | 138.5 ms |
-| squeezenet1.1-7 | js | 659.8 ms | — | — | 365.2 ms | — |
-| mobilenetv2-12 | native | 198.3 ms | 192.2 ms | 34.5 ms | 81.3 ms | 24.0 ms |
-| mobilenetv2-12 | wasm-gc | 189.8 ms | 177.7 ms | 107.5 ms | 220.7 ms | 136.0 ms |
-| mobilenetv2-12 | js | 752.5 ms | 627.3 ms | — | 323.5 ms | — |
-| resnet18-v1-7 | native | 1020.3 ms | 1005.5 ms | 141.3 ms | 396.5 ms | 95.5 ms |
-| resnet18-v1-7 | wasm-gc | 900.7 ms | 872.0 ms | 559.3 ms | 1080.3 ms | 834.8 ms |
-| resnet18-v1-7 | js | 3366.3 ms | 3442.5 ms | — | 1981.2 ms | — |
+| mnist-12 | native | 0.0 ms | 0.8 ms | 0.0 ms | 0.2 ms | 0.2 ms |
+| mnist-12 | wasm-gc | 1.2 ms | 1.3 ms | 1.8 ms | 3.8 ms | 3.2 ms |
+| mnist-12 | js | 6.0 ms | 5.5 ms | 103.0 ms | 5.2 ms | 100.2 ms |
+| squeezenet1.1-7 | native | 102.2 ms | — | — | 88.7 ms | 27.0 ms |
+| squeezenet1.1-7 | wasm-gc | 124.8 ms | — | — | 216.2 ms | 137.0 ms |
+| squeezenet1.1-7 | js | 328.0 ms | — | — | 344.5 ms | — |
+| mobilenetv2-12 | native | 87.0 ms | 194.3 ms | 35.0 ms | 84.5 ms | 26.7 ms |
+| mobilenetv2-12 | wasm-gc | 132.5 ms | 177.7 ms | 118.8 ms | 210.8 ms | 125.8 ms |
+| mobilenetv2-12 | js | 406.8 ms | 617.5 ms | — | 317.2 ms | — |
+| resnet18-v1-7 | native | 388.0 ms | 1037.5 ms | 140.2 ms | 417.3 ms | 100.7 ms |
+| resnet18-v1-7 | wasm-gc | 546.8 ms | 871.8 ms | 559.7 ms | 1045.3 ms | 672.2 ms |
+| resnet18-v1-7 | js | 1213.2 ms | 3467.8 ms | — | 2156.5 ms | — |
 
-## Operators matrixlt HEAD computes correctly but moon_onnx rejects (695 tests, 115 operator families)
+## Operators matrixlt HEAD computes correctly but moon_onnx rejects (689 tests, 113 operator families)
 
 Attention (62), LayerNormalization (57), RMSNormalization (38), NegativeLogLikelihoodLoss (18), ReduceL2 (18), ReduceLogSumExp (18), Trilu (18), ArgMin (16), RotaryEmbedding (16), Split (16), Clip (14), ConvTranspose (13), CausalConvWithState (11), Resize (11), NonMaxSuppression (10), CumProd (9), CumSum (9), FlexAttention (9), ReduceL1 (9), ReduceMin (9), ReduceProd (9), ReduceSumSquare (9), And (8), Gelu (8), GreaterOrEqual (8), LessOrEqual (8), Mod (8), Or (8), Xor (8), Elu (7), Hardmax (7), PRelu (7), ScatterElements (7), Selu (7), HardSigmoid (6), LpNormalization (6), ThresholdedRelu (6), TopK (6), DynamicQuantizeLinear (5), ReduceLogSum (5)

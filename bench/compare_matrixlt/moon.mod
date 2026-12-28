@@ -8,7 +8,7 @@ version = "0.0.0"
 license = "Apache-2.0"
 
 import {
-  "sayoi7799/moon_onnx@0.1.1",
+  "sayoi7799/moon_onnx@0.2.0",
   "matrixlt/onnx@0.2.0",
   "matrixlt/tensor@0.2.0",
 }
