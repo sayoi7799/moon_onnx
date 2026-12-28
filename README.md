@@ -24,11 +24,12 @@ runs on the **js**, **wasm-gc** and **native** backends.
 - Operator coverage is measured with the official ONNX backend tests
   (onnx v1.22.0). All **323** in-scope node tests pass, and all **125**
   out-of-scope tests (unsupported dtypes, training mode, and so on) are
-  correctly rejected at load time. All **69** official pytorch-converted
+  correctly rejected with an error that names the node: 121 at load time and
+  4 at run time (Dropout, where training mode is an input value). All **69** official pytorch-converted
   tests pass as well.
 - Anything unsupported (operator, operator version, attribute, data type)
   is reported **while the model is loading**, naming the node. The runtime
-  never silently computes a wrong result.
+  is built to refuse a model rather than silently compute a wrong result.
 
 ## Install
 
@@ -87,8 +88,8 @@ on mooncakes.io.
 | Project | What it is | How moon_onnx differs |
 |---|---|---|
 | [HuLunTunTao/moon-ort](https://github.com/HuLunTunTao/moon-ort) | Bindings to the official ONNX Runtime C library; native only | moon_onnx is pure MoonBit with no external runtime library, and runs on js, wasm-gc and native |
-| [OJII3/onnxruntime_web](https://github.com/OJII3/onnxruntime_web) | Bindings to onnxruntime-web; browser only | Same as above; no JavaScript or WASM runtime to ship alongside |
-| [QUHONGYE-gif/modelhub](https://github.com/QUHONGYE-gif/modelhub) | Contains a pure-MoonBit ONNX executor with 11 operators (Gemm, MatMul, Add, Relu, ...) for small fully-connected models | 49 operators including convolution, pooling, normalization and shape operators. Runs CNNs such as ResNet-18. Handles operator versions from opset 1 to 25, and is measured against the official backend tests |
+| [OJII3/onnxruntime_web](https://github.com/ojii3/onnxruntime-web-mbt) | Bindings to onnxruntime-web; browser only | Same as above; no JavaScript or WASM runtime to ship alongside |
+| [QUHONGYE-gif/modelhub](https://github.com/QUHONGYE-gif/moonkit-modelhub) | Contains a pure-MoonBit ONNX executor with 11 operators (Gemm, MatMul, Add, Relu, ...) for small fully-connected models | 49 operators including convolution, pooling, normalization and shape operators. Runs CNNs such as ResNet-18. Handles operator versions from opset 1 to 25, and is measured against the official backend tests |
 | soehi/moonlm, majikxu/laya, ... | Inference hand-written for one specific model architecture | Reads any ONNX file whose operators are in the supported set |
 | [matrixlt/onnx](https://github.com/matrixlt/moon-onnx) | Also a pure-MoonBit ONNX engine (native, wasm, wasm-gc, js) with V128 SIMD kernels, graph fusions and an AOT compiler that turns a model into MoonBit source. Its GitHub HEAD (7e8c535) covers far more operators (LLM attention, quantization, Resize, LayerNorm, ...) than the 0.2.0 published on mooncakes.io | Measured side by side below |
 
@@ -110,7 +111,7 @@ the official tolerance (rtol 1e-3, atol 1e-7).
 
 | Engine | correct | **wrong, without an error** | rejected at load | error at run time |
 |---|---:|---:|---:|---:|
-| moon_onnx | 421 | **0** | 1,367 | 4 ¹ |
+| moon_onnx 0.2.0 | 427 | **0** | 1,361 | 4 ¹ |
 | matrixlt 0.2.0 (Scalar / Simd) | 298 / 297 | **14 / 15** | 1,369 | 111 |
 | matrixlt HEAD (Scalar / Simd) | 1,107 / 1,106 | **15 / 15** ² | 632 | 38 ¹ |
 
@@ -128,21 +129,22 @@ backends work on native and wasm-gc but time out on js (over 120 s for 6 runs).
 
 | | native | wasm-gc | js |
 |---|---:|---:|---:|
-| moon_onnx 0.1.1 | 1,020 | 901 | 3,366 |
-| moon_onnx (unreleased) ³ | 394 | **536** | **1,217** |
-| matrixlt 0.2.0 Scalar / Simd | 1,006 / 141 | 872 / 559 | 3,443 / timeout |
-| matrixlt HEAD Scalar / Simd | 397 / **96** | 1,080 / 835 | 1,981 / timeout |
+| moon_onnx 0.2.0 | 388 | **547** | **1,213** |
+| matrixlt 0.2.0 Scalar / Simd | 1,038 / 140 | 872 / 560 | 3,468 / timeout |
+| matrixlt HEAD Scalar / Simd | 417 / **101** | 1,045 / 672 | 2,157 / timeout |
 
-³ After the kernel work described under [Speed](#speed), measured with
-`scripts/bench.sh` on the same machine. The other rows come from the
-comparison harness, which uses the published 0.1.1.
+All rows come from the comparison harness, run on the same machine in late
+December 2026. The js Simd timeouts are from the first run (2026-12-17) and
+were not repeated. The other models are under [Speed](#speed).
 
 **Where matrixlt is ahead**
 - **Speed on native.** HEAD with SIMD is about 4× faster than moon_onnx on
-  ResNet-18 (96 vs 394 ms). Its scalar code and ours now run at about the same
-  speed (397 vs 394 ms); against 0.1.1 it was about 2.6× faster.
-- **Breadth.** HEAD computes 1,107 official tests correctly against our 421. It
-  covers 115 operator families that we reject, including attention,
+  ResNet-18 (101 vs 388 ms). Its scalar code and ours run at about the same
+  speed (417 vs 388 ms).
+- **MobileNetV2 off native.** HEAD is somewhat faster on js (317 vs 407 ms,
+  Scalar) and on wasm-gc (126 vs 133 ms, Simd).
+- **Breadth.** HEAD computes 1,107 official tests correctly against our 427. It
+  covers 113 operator families that we reject, including attention,
   LayerNormalization, RMSNorm, Resize, ConvTranspose, quantization, LSTM and
   int8 tensors. It also has an AOT compiler, which we do not.
 
@@ -159,13 +161,13 @@ comparison harness, which uses the published 0.1.1.
   - blocked DequantizeLinear;
   - and, in 0.2.0 only, pooling with `ceil_mode`, AveragePool dilations, and
     Clip with min > max.
-- **What you install is what is tested.** moon_onnx 0.1.x on mooncakes.io is
+- **What you install is what is tested.** The mooncakes.io package is
   the same code CI tests on Linux, macOS and Windows. matrixlt's published
   0.2.0 differs from its GitHub HEAD: it cannot load SqueezeNet, and it has
   111 run-time errors on official tests.
-- **wasm-gc and js.** On ResNet-18, moon_onnx is now faster than every
-  matrixlt backend on wasm-gc (536 vs 835 ms for HEAD Simd) and on js (1,217 vs
-  1,981 ms for HEAD Scalar; its Simd backend times out). Our code is the same
+- **wasm-gc and js.** On ResNet-18, moon_onnx is faster than HEAD on
+  wasm-gc (547 vs 672 ms for its Simd backend; 0.2.0 Simd is level at 560 ms)
+  and on js (1,213 vs 2,157 ms for HEAD Scalar; its Simd backend times out). Our code is the same
   plain loops on every backend, so nothing times out on js.
 
 Next steps for moon_onnx, from the operators matrixlt runs correctly and we
@@ -304,12 +306,12 @@ ones listed here use legacy semantics and are rejected at load time.
 | Group | Operators (oldest supported version) | Types |
 |---|---|---|
 | Convolution / pooling | Conv (1): groups, depthwise, dilations, `auto_pad`, 1-D/2-D/3-D · MaxPool (1): ceil_mode, dilations, Indices output · AveragePool (1): count_include_pad, ceil_mode · GlobalAveragePool (1) | float32 (MaxPool also uint8) |
-| Normalization / activation | BatchNormalization (6, inference only) · Relu (6) · LeakyRelu (6) · Clip (6) · Sigmoid (6) · Tanh (6) · Softmax (1) · LogSoftmax (1) · Dropout (7, inference; training mode only with ratio 0) | float32/float64; Relu, Clip and Neg also accept integers |
+| Normalization / activation | BatchNormalization (6, inference only) · Relu (6) · LeakyRelu (6) · Clip (6) · Sigmoid (6) · Tanh (6) · Softmax (1) · LogSoftmax (1) · Dropout (7, inference; training mode only with ratio 0) | float32/float64; Relu and Clip also accept integers |
 | Linear algebra | Gemm (6) · MatMul (1) | float32 |
-| Element-wise | Add, Sub, Mul, Div (6, NumPy broadcasting, including opset-6 `broadcast`/`axis`) · Pow (7) · Sqrt, Exp, Log, Neg, Abs (6) · Erf (9, float32/float64) · Min, Max (6) | float32, float64, int32, int64, uint8 |
+| Element-wise | Add, Sub, Mul, Div (6, NumPy broadcasting, including opset-6 `broadcast`/`axis`) · Pow (7) · Sqrt, Exp, Log, Neg, Abs (6) · Erf (9, float32/float64) · Min, Max (6) | float32, float64, int32, int64, uint8; Sqrt, Exp, Log and Erf floats only; Neg and Pow without uint8 |
 | Comparison / selection | Equal (7; floats and uint8 from 11, NaN ≠ NaN) · Where (9) | all 6 MVP types (Equal-7: bool, int32, int64); output of Equal is bool |
 | Shape | Reshape (5) · Flatten (1) · Transpose (1) · Concat (4) · Squeeze, Unsqueeze (1) · Slice (1) · Gather (1) · Shape (1) · Cast (6) · Pad (2: constant/reflect/edge/wrap) · Identity (1) · Constant (1) · ConstantOfShape (9) · Expand (8) | all 6 MVP types |
-| Reduction | ReduceMean, ReduceSum, ReduceMax (1, axes as attribute or input) · ArgMax (1) | numeric (ReduceMax also bool) |
+| Reduction | ReduceMean, ReduceSum, ReduceMax (1, axes as attribute or input) · ArgMax (1) | numeric (ReduceMean without uint8; ReduceMax also bool) |
 
 Tensor element types: float32, float64, int32, int64, uint8, bool. Not
 supported (all rejected at load time): control flow (If/Loop/Scan), sequences
@@ -466,30 +468,32 @@ reorder classes. The top-5 check enforces that directly.
 ## Speed
 
 Single thread, release builds, one 224×224 image (MNIST: one 28×28 image),
-on a Windows 11 laptop. moon_onnx 0.1.1 and this version were measured back
-to back with `bash scripts/bench.sh 5` (average of 5 runs; MNIST: 100 runs,
-since the timer resolution is 1 ms):
+on a Windows 11 laptop. moon_onnx and matrixlt were timed by the same program
+(`bench/compare_matrixlt`, average of 5 runs after a warm-up; moon_onnx's MNIST
+is the average of 100 runs of `onnx_run`, since the timer resolution is 1 ms).
+Repeated runs vary by up to about 15% on native and wasm-gc and 20% on js.
 
-| Model | Backend | moon_onnx 0.1.1 | moon_onnx (unreleased) | matrixlt/onnx HEAD Scalar / Simd ¹ | onnxruntime 1.31.1 ² |
+| Model | Backend | moon_onnx 0.1.1 | moon_onnx 0.2.0 | matrixlt/onnx HEAD Scalar / Simd ¹ | onnxruntime 1.31.1 ² |
 |---|---|---:|---:|---:|---:|
-| mnist-12 | native | 0.67 ms | **0.33 ms** | 0.3 / 0.2 ms | < 0.1 ms |
-| | wasm-gc | 0.60 ms | **0.41 ms** | 3.2 / 3.3 ms | |
-| | js (Node 24) | 1.72 ms | **1.15 ms** | 5.7 / 100 ms | |
-| squeezenet1.1-7 | native | 229 ms | **89 ms** | 87 / 24 ms | 5.2 ms |
-| | wasm-gc | 203 ms | **127 ms** | 224 / 139 ms | |
-| | js (Node 24) | 647 ms | **320 ms** | 365 ms / timeout | |
-| mobilenetv2-12 | native | 207 ms | **87 ms** | 81 / 24 ms | 5.5 ms |
-| | wasm-gc | 188 ms | **127 ms** | 221 / 136 ms | |
-| | js (Node 24) | 711 ms | **367 ms** | 324 ms / timeout | |
-| resnet18-v1-7 | native | 1,073 ms | **394 ms** | 397 / 96 ms | 23.3 ms |
-| | wasm-gc | 904 ms | **536 ms** | 1,080 / 835 ms | |
-| | js (Node 24) | 2,857 ms | **1,217 ms** | 1,981 ms / timeout | |
-| all-MiniLM-L6-v2 ³ | native | — | **42 ms** | not measured | 2.4 ms |
+| mnist-12 | native | 0.67 ms | **0.32 ms** | 0.2 / 0.2 ms | < 0.1 ms |
+| | wasm-gc | 0.60 ms | **0.35 ms** | 3.8 / 3.2 ms | |
+| | js (Node 24) | 1.72 ms | **0.99 ms** | 5.2 / 100 ms | |
+| squeezenet1.1-7 | native | 221 ms | **102 ms** | 89 / 27 ms | 4.7 ms |
+| | wasm-gc | 204 ms | **125 ms** | 216 / 137 ms | |
+| | js (Node 24) | 660 ms | **328 ms** | 345 ms / timeout | |
+| mobilenetv2-12 | native | 198 ms | **87 ms** | 85 / 27 ms | 5.1 ms |
+| | wasm-gc | 190 ms | **133 ms** | 211 / 126 ms | |
+| | js (Node 24) | 753 ms | **407 ms** | 317 ms / timeout | |
+| resnet18-v1-7 | native | 1,020 ms | **388 ms** | 417 / 101 ms | 23.2 ms |
+| | wasm-gc | 901 ms | **547 ms** | 1,045 / 672 ms | |
+| | js (Node 24) | 3,366 ms | **1,213 ms** | 2,157 ms / timeout | |
+| all-MiniLM-L6-v2 ³ | native | — | **44 ms** | not measured | 2.4 ms |
 | | wasm-gc | — | **49 ms** | | |
-| | js (Node 24) | — | **118 ms** | | |
+| | js (Node 24) | — | **116 ms** | | |
 
-¹ From the comparison round (`bench/compare_matrixlt`, `bench/results/summary.md`),
-same machine, not rerun. The Simd backend times out on js (over 120 s for 6 runs).
+¹ Same round as the 0.2.0 column, except the js Simd figures (2026-12-17,
+where the image models take over 120 s for 6 runs). The 0.1.1 column is also
+from 2026-12-17.
 ² CPU, 1 thread, all graph optimizations (`python scripts/bench_ort.py`).
 ³ One 12-token sentence including tokenization and pooling (`onnx_run --vocab`,
 average of 20 runs). 0.1.1 could not load it (Erf, Equal and Where were missing).
@@ -533,7 +537,8 @@ its hand-written SIMD kernels with FMA, packed weights and register tiling.
 | `fileio` | File reading for tests and the CLI (native/wasm-gc: moonbitlang/x/fs; js: Node fs) |
 | `cmd/onnx_run` | Command-line classifier |
 | `web/demo` | wasm-gc build with a number-only JS interface (browser demo) |
-| `tests/node`, `tests/models`, `tests/edge`, `tests/text` | Official backend tests, whole-model tests (image and text), edge cases, tokenizer vs Hugging Face tokenizers |
+| `tests/node`, `tests/models`, `tests/edge`, `tests/text`, `tests/fuzz` | Official backend tests, whole-model tests (image and text), edge cases, tokenizer vs Hugging Face tokenizers, regression graphs from the differential tests |
+| `fuzz/runner`, `fuzz/check` | Runner and output comparison for the differential tests (not in the published package) |
 
 ## Tests
 
@@ -542,7 +547,8 @@ macOS and Windows, for each of the js, wasm-gc and native backends:
 `moon check --deny-warn`, `moon build` and `moon test`, with all five models
 downloaded (a skipped model test fails the job). A lint job checks
 `moon fmt --check`, that `moon info` leaves the committed `.mbti` files
-unchanged, and the third-party notices. A third job regenerates all test data
+unchanged, the third-party notices, and that the operator tables, test totals
+and version in the documents match the code (`scripts/check_docs.py`). A third job regenerates all test data
 (see below), and a fourth runs the differential tests (next section) on 200
 random graphs per backend. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 

@@ -10,8 +10,8 @@
 - 能运行真实的图像分类模型：MNIST、SqueezeNet 1.1、MobileNetV2、ResNet-18。三个后端上的输出都与 onnxruntime 在误差范围内一致，前 5 个类别完全相同。
 - 也能运行真实的文本模型：句子向量模型 **all-MiniLM-L6-v2**，配有自己实现的 BERT WordPiece 分词器（`text` 包），和 Hugging Face tokenizers 逐个 token 一致。三个后端上的句向量都与 onnxruntime 一致，余弦相似度的排序完全相同。
 - **[浏览器演示](https://sayoi7799.github.io/moon_onnx/)**：手写数字识别、图片分类和**语义搜索**。纯 MoonBit 在浏览器里本地运行文本模型，数据不出设备。
-- 算子覆盖用 ONNX 官方 backend 测试（onnx v1.22.0）衡量：范围内的 **323** 个 node 测试全部通过，范围外的 **125** 个（不支持的数据类型、训练模式等）全部在加载时被正确拒绝，**69** 个官方 pytorch-converted 测试也全部通过。
-- 任何不支持的内容（算子、算子版本、属性、数据类型）都在**加载模型时**报错，并指出是哪个节点。运行时不会悄悄算出一个错误的结果。
+- 算子覆盖用 ONNX 官方 backend 测试（onnx v1.22.0）衡量：范围内的 **323** 个 node 测试全部通过，范围外的 **125** 个（不支持的数据类型、训练模式等）全部被正确拒绝，报错会指出节点：121 个在加载时，4 个在运行时（Dropout 的训练模式是由输入值决定的）。**69** 个官方 pytorch-converted 测试也全部通过。
+- 任何不支持的内容（算子、算子版本、属性、数据类型）都在**加载模型时**报错，并指出是哪个节点。设计原则是宁可拒绝，也不悄悄算出错误的结果。
 
 ## 安装
 
@@ -65,8 +65,8 @@ output 10 scores
 | 项目 | 是什么 | moon_onnx 的不同 |
 |---|---|---|
 | [HuLunTunTao/moon-ort](https://github.com/HuLunTunTao/moon-ort) | 官方 ONNX Runtime C 库的绑定，只能用在 native | moon_onnx 是纯 MoonBit，不需要外部运行库，能跑在 js、wasm-gc、native 上 |
-| [OJII3/onnxruntime_web](https://github.com/OJII3/onnxruntime_web) | onnxruntime-web 的绑定，只能用在浏览器 | 同上；不用另外带一个 JavaScript 或 WASM 运行时 |
-| [QUHONGYE-gif/modelhub](https://github.com/QUHONGYE-gif/modelhub) | 内含一个纯 MoonBit 的 ONNX 执行器，有 11 个算子（Gemm、MatMul、Add、Relu 等），只能跑小型全连接模型 | 49 个算子，包括卷积、池化、归一化和形状算子；能跑 ResNet-18 这样的卷积网络；按版本处理 opset 1 到 25 的算子语义，并用官方 backend 测试衡量 |
+| [OJII3/onnxruntime_web](https://github.com/ojii3/onnxruntime-web-mbt) | onnxruntime-web 的绑定，只能用在浏览器 | 同上；不用另外带一个 JavaScript 或 WASM 运行时 |
+| [QUHONGYE-gif/modelhub](https://github.com/QUHONGYE-gif/moonkit-modelhub) | 内含一个纯 MoonBit 的 ONNX 执行器，有 11 个算子（Gemm、MatMul、Add、Relu 等），只能跑小型全连接模型 | 49 个算子，包括卷积、池化、归一化和形状算子；能跑 ResNet-18 这样的卷积网络；按版本处理 opset 1 到 25 的算子语义，并用官方 backend 测试衡量 |
 | soehi/moonlm、majikxu/laya 等 | 针对某一种模型结构手写的推理 | 能读取任何只用到支持范围内算子的 ONNX 文件 |
 | [matrixlt/onnx](https://github.com/matrixlt/moon-onnx) | 同样是纯 MoonBit 的 ONNX 引擎（native、wasm、wasm-gc、js），有 V128 SIMD 内核、图融合，以及把模型编译成 MoonBit 源码的 AOT 编译器。它 GitHub 上的 HEAD（7e8c535）支持的算子（LLM 注意力、量化、Resize、LayerNorm 等）远多于 mooncakes.io 上发布的 0.2.0 | 见下文的实测对比 |
 
@@ -78,7 +78,7 @@ output 10 scores
 
 | 引擎 | 算对 | **算错但没报错** | 加载时拒绝 | 运行时报错 |
 |---|---:|---:|---:|---:|
-| moon_onnx | 421 | **0** | 1,367 | 4 ¹ |
+| moon_onnx 0.2.0 | 427 | **0** | 1,361 | 4 ¹ |
 | matrixlt 0.2.0（Scalar / Simd） | 298 / 297 | **14 / 15** | 1,369 | 111 |
 | matrixlt HEAD（Scalar / Simd） | 1,107 / 1,106 | **15 / 15** ² | 632 | 38 ¹ |
 
@@ -91,16 +91,16 @@ output 10 scores
 
 | | native | wasm-gc | js |
 |---|---:|---:|---:|
-| moon_onnx 0.1.1 | 1,020 | 901 | 3,366 |
-| moon_onnx（未发布）³ | 394 | **536** | **1,217** |
-| matrixlt 0.2.0 Scalar / Simd | 1,006 / 141 | 872 / 559 | 3,443 / 超时 |
-| matrixlt HEAD Scalar / Simd | 397 / **96** | 1,080 / 835 | 1,981 / 超时 |
+| moon_onnx 0.2.0 | 388 | **547** | **1,213** |
+| matrixlt 0.2.0 Scalar / Simd | 1,038 / 140 | 872 / 560 | 3,468 / 超时 |
+| matrixlt HEAD Scalar / Simd | 417 / **101** | 1,045 / 672 | 2,157 / 超时 |
 
-³ 经过[速度](#速度)一节里说的内核优化之后，在同一台机器上用 `scripts/bench.sh` 测得。其他几行来自对比程序，它用的是已发布的 0.1.1。
+所有数字都来自同一个对比程序，2026 年 12 月下旬在同一台机器上测得。js 上 Simd 的超时来自第一次测量（2026-12-17），没有重测。其他模型见[速度](#速度)一节。
 
 **matrixlt 领先的地方**
-- **native 上的速度。** HEAD 开启 SIMD 后，ResNet-18 比 moon_onnx 快约 4 倍（96 毫秒对 394 毫秒）。不开 SIMD 时，两者现在速度相当（397 毫秒对 394 毫秒）；对比 0.1.1 时它快约 2.6 倍。
-- **覆盖范围。** HEAD 算对 1,107 个官方测试，我们是 421 个。它覆盖了 115 个我们拒绝的算子类别，包括注意力、LayerNormalization、RMSNorm、Resize、ConvTranspose、量化、LSTM 和 int8 张量。它还有 AOT 编译器，我们没有。
+- **native 上的速度。** HEAD 开启 SIMD 后，ResNet-18 比 moon_onnx 快约 4 倍（101 毫秒对 388 毫秒）。不开 SIMD 时，两者速度相当（417 毫秒对 388 毫秒）。
+- **native 以外的 MobileNetV2。** HEAD 在 js 上（Scalar，317 毫秒对 407 毫秒）和 wasm-gc 上（Simd，126 毫秒对 133 毫秒）稍快。
+- **覆盖范围。** HEAD 算对 1,107 个官方测试，我们是 427 个。它覆盖了 113 个我们拒绝的算子类别，包括注意力、LayerNormalization、RMSNorm、Resize、ConvTranspose、量化、LSTM 和 int8 张量。它还有 AOT 编译器，我们没有。
 
 **moon_onnx 领先的地方**
 - **不会悄悄算错。** 1,792 个官方测试里，moon_onnx 没有一次在不报错的情况下给出错误结果：凡是算不对的，都会被拒绝，并指出是哪个节点。matrixlt 有 15 个测试不报错却返回了错误的数值或类型。这些都整理成了最小复现，见 [docs/matrixlt-findings.md](docs/matrixlt-findings.md)：
@@ -110,8 +110,8 @@ output 10 scores
   - `storage_order=1` 时 MaxPool 的 Indices；
   - 按块的 DequantizeLinear；
   - 以及仅在 0.2.0 中出现的：池化的 `ceil_mode`、AveragePool 的 dilations、min > max 时的 Clip。
-- **装到的就是测过的。** mooncakes.io 上的 moon_onnx 0.1.x，就是 CI 在 Linux、macOS、Windows 上测试的同一份代码。matrixlt 发布的 0.2.0 和它 GitHub 上的 HEAD 不同：加载不了 SqueezeNet，官方测试里有 111 个运行时报错。
-- **wasm-gc 和 js。** 跑 ResNet-18 时，moon_onnx 现在在 wasm-gc 上比 matrixlt 的每个后端都快（536 毫秒对 HEAD Simd 的 835 毫秒），在 js 上也更快（1,217 毫秒对 HEAD Scalar 的 1,981 毫秒；它的 Simd 后端超时）。我们在每个后端上都是同样的普通循环，所以 js 上没有超时。
+- **装到的就是测过的。** mooncakes.io 上的包，就是 CI 在 Linux、macOS、Windows 上测试的同一份代码。matrixlt 发布的 0.2.0 和它 GitHub 上的 HEAD 不同：加载不了 SqueezeNet，官方测试里有 111 个运行时报错。
+- **wasm-gc 和 js。** 跑 ResNet-18 时，moon_onnx 在 wasm-gc 上比 HEAD 快（547 毫秒对它 Simd 后端的 672 毫秒；0.2.0 的 Simd 是 560 毫秒，两者相当），在 js 上也更快（1,213 毫秒对 HEAD Scalar 的 2,157 毫秒；它的 Simd 后端超时）。我们在每个后端上都是同样的普通循环，所以 js 上没有超时。
 
 moon_onnx 的后续计划，来自 matrixlt 能算对、我们却拒绝的算子：
 - 常用的视觉和 Transformer 算子：LayerNormalization、Gelu、Split、其余的比较/逻辑算子、Resize、ConvTranspose、HardSigmoid/HardSwish、PRelu/Elu/Softplus、Instance/GroupNormalization、ReduceMin/ReduceL2/ReduceProd、ArgMin、TopK、Tile、Range、CumSum、GatherElements/GatherND/ScatterND、DepthToSpace、GlobalMaxPool、Floor/Ceil/Round、CastLike；
@@ -212,12 +212,12 @@ embedding [384] -0.028211134 -0.10295806 0.01648106 -0.07301441 -0.053374883 ...
 | 类别 | 算子（最早支持的版本） | 类型 |
 |---|---|---|
 | 卷积 / 池化 | Conv (1)：分组、深度可分离、dilation、`auto_pad`、1-D/2-D/3-D · MaxPool (1)：ceil_mode、dilation、Indices 输出 · AveragePool (1)：count_include_pad、ceil_mode · GlobalAveragePool (1) | float32（MaxPool 还支持 uint8） |
-| 归一化 / 激活 | BatchNormalization (6，仅推理) · Relu (6) · LeakyRelu (6) · Clip (6) · Sigmoid (6) · Tanh (6) · Softmax (1) · LogSoftmax (1) · Dropout (7，推理；训练模式只支持 ratio 为 0) | float32/float64；Relu、Clip、Neg 也接受整数 |
+| 归一化 / 激活 | BatchNormalization (6，仅推理) · Relu (6) · LeakyRelu (6) · Clip (6) · Sigmoid (6) · Tanh (6) · Softmax (1) · LogSoftmax (1) · Dropout (7，推理；训练模式只支持 ratio 为 0) | float32/float64；Relu、Clip 也接受整数 |
 | 线性代数 | Gemm (6) · MatMul (1) | float32 |
-| 逐元素 | Add、Sub、Mul、Div (6，NumPy 广播，含 opset 6 的 `broadcast`/`axis`) · Pow (7) · Sqrt、Exp、Log、Neg、Abs (6) · Erf (9，float32/float64) · Min、Max (6) | float32、float64、int32、int64、uint8 |
+| 逐元素 | Add、Sub、Mul、Div (6，NumPy 广播，含 opset 6 的 `broadcast`/`axis`) · Pow (7) · Sqrt、Exp、Log、Neg、Abs (6) · Erf (9，float32/float64) · Min、Max (6) | float32、float64、int32、int64、uint8；其中 Sqrt、Exp、Log、Erf 只支持浮点，Neg 和 Pow 不支持 uint8 |
 | 比较 / 选择 | Equal (7；从 11 起支持浮点和 uint8，NaN 不等于 NaN) · Where (9) | 全部 6 种 MVP 类型（Equal-7：bool、int32、int64）；Equal 输出 bool |
 | 形状 | Reshape (5) · Flatten (1) · Transpose (1) · Concat (4) · Squeeze、Unsqueeze (1) · Slice (1) · Gather (1) · Shape (1) · Cast (6) · Pad (2：constant/reflect/edge/wrap) · Identity (1) · Constant (1) · ConstantOfShape (9) · Expand (8) | 全部 6 种 MVP 类型 |
-| 归约 | ReduceMean、ReduceSum、ReduceMax (1，axes 可以是属性或输入) · ArgMax (1) | 数值类型（ReduceMax 还支持 bool） |
+| 归约 | ReduceMean、ReduceSum、ReduceMax (1，axes 可以是属性或输入) · ArgMax (1) | 数值类型（ReduceMean 不支持 uint8；ReduceMax 还支持 bool） |
 
 张量元素类型：float32、float64、int32、int64、uint8、bool。不支持（全部在加载时拒绝）：控制流（If/Loop/Scan）、序列和 map、量化算子、字符串张量、float16 等其他类型、外部数据文件、训练模式、非默认的算子域。
 
@@ -346,27 +346,27 @@ pytorch-converted 测试（`onnx/backend/test/data/pytorch-converted`）：只�
 
 ## 速度
 
-单线程，release 构建，一张 224×224 图片（MNIST 为一张 28×28 图片），在一台 Windows 11 笔记本上测量。moon_onnx 0.1.1 和当前版本是先后连着用 `bash scripts/bench.sh 5` 测的（5 次平均；计时精度是 1 毫秒，所以 MNIST 取 100 次平均）：
+单线程，release 构建，一张 224×224 图片（MNIST 为一张 28×28 图片），在一台 Windows 11 笔记本上测量。moon_onnx 和 matrixlt 由同一个程序计时（`bench/compare_matrixlt`，预热后 5 次平均；计时精度是 1 毫秒，所以 moon_onnx 的 MNIST 取 `onnx_run` 100 次平均）。重复测量时，native 和 wasm-gc 的差异最多约 15%，js 约 20%。
 
-| 模型 | 后端 | moon_onnx 0.1.1 | moon_onnx（未发布） | matrixlt/onnx HEAD Scalar / Simd ¹ | onnxruntime 1.31.1 ² |
+| 模型 | 后端 | moon_onnx 0.1.1 | moon_onnx 0.2.0 | matrixlt/onnx HEAD Scalar / Simd ¹ | onnxruntime 1.31.1 ² |
 |---|---|---:|---:|---:|---:|
-| mnist-12 | native | 0.67 ms | **0.33 ms** | 0.3 / 0.2 ms | < 0.1 ms |
-| | wasm-gc | 0.60 ms | **0.41 ms** | 3.2 / 3.3 ms | |
-| | js（Node 24） | 1.72 ms | **1.15 ms** | 5.7 / 100 ms | |
-| squeezenet1.1-7 | native | 229 ms | **89 ms** | 87 / 24 ms | 5.2 ms |
-| | wasm-gc | 203 ms | **127 ms** | 224 / 139 ms | |
-| | js（Node 24） | 647 ms | **320 ms** | 365 ms / 超时 | |
-| mobilenetv2-12 | native | 207 ms | **87 ms** | 81 / 24 ms | 5.5 ms |
-| | wasm-gc | 188 ms | **127 ms** | 221 / 136 ms | |
-| | js（Node 24） | 711 ms | **367 ms** | 324 ms / 超时 | |
-| resnet18-v1-7 | native | 1,073 ms | **394 ms** | 397 / 96 ms | 23.3 ms |
-| | wasm-gc | 904 ms | **536 ms** | 1,080 / 835 ms | |
-| | js（Node 24） | 2,857 ms | **1,217 ms** | 1,981 ms / 超时 | |
-| all-MiniLM-L6-v2 ³ | native | — | **42 ms** | 未测 | 2.4 ms |
+| mnist-12 | native | 0.67 ms | **0.32 ms** | 0.2 / 0.2 ms | < 0.1 ms |
+| | wasm-gc | 0.60 ms | **0.35 ms** | 3.8 / 3.2 ms | |
+| | js（Node 24） | 1.72 ms | **0.99 ms** | 5.2 / 100 ms | |
+| squeezenet1.1-7 | native | 221 ms | **102 ms** | 89 / 27 ms | 4.7 ms |
+| | wasm-gc | 204 ms | **125 ms** | 216 / 137 ms | |
+| | js（Node 24） | 660 ms | **328 ms** | 345 ms / 超时 | |
+| mobilenetv2-12 | native | 198 ms | **87 ms** | 85 / 27 ms | 5.1 ms |
+| | wasm-gc | 190 ms | **133 ms** | 211 / 126 ms | |
+| | js（Node 24） | 753 ms | **407 ms** | 317 ms / 超时 | |
+| resnet18-v1-7 | native | 1,020 ms | **388 ms** | 417 / 101 ms | 23.2 ms |
+| | wasm-gc | 901 ms | **547 ms** | 1,045 / 672 ms | |
+| | js（Node 24） | 3,366 ms | **1,213 ms** | 2,157 ms / 超时 | |
+| all-MiniLM-L6-v2 ³ | native | — | **44 ms** | 未测 | 2.4 ms |
 | | wasm-gc | — | **49 ms** | | |
-| | js（Node 24） | — | **118 ms** | | |
+| | js（Node 24） | — | **116 ms** | | |
 
-¹ 来自对比那一轮（`bench/compare_matrixlt`，`bench/results/summary.md`），同一台机器，没有重测。Simd 后端在 js 上超时（6 次运行超过 120 秒）。
+¹ 与 0.2.0 那一列在同一轮测得；只有 js 上的 Simd 是 2026-12-17 的数据（图像模型 6 次运行超过 120 秒）。0.1.1 那一列也是 2026-12-17 测的。
 ² CPU，单线程，开启全部图优化（`python scripts/bench_ort.py`）。
 ³ 一句 12 个 token 的英文，包括分词和池化（`onnx_run --vocab`，20 次平均）。0.1.1 加载不了这个模型（缺 Erf、Equal、Where）。
 
@@ -394,11 +394,12 @@ pytorch-converted 测试（`onnx/backend/test/data/pytorch-converted`）：只�
 | `fileio` | 测试和命令行工具使用的文件读取（native/wasm-gc 用 moonbitlang/x/fs；js 用 Node fs） |
 | `cmd/onnx_run` | 命令行分类工具 |
 | `web/demo` | 带纯数字 JS 接口的 wasm-gc 构建（浏览器演示） |
-| `tests/node`、`tests/models`、`tests/edge`、`tests/text` | 官方 backend 测试、整模型测试（图像和文本）、边界测试、分词器与 Hugging Face tokenizers 对照 |
+| `tests/node`、`tests/models`、`tests/edge`、`tests/text`、`tests/fuzz` | 官方 backend 测试、整模型测试（图像和文本）、边界测试、分词器与 Hugging Face tokenizers 对照、差分测试的回归图 |
+| `fuzz/runner`、`fuzz/check` | 差分测试的运行程序和输出比较（不在发布包里） |
 
 ## 测试
 
-CI（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)）在 Linux、macOS、Windows 上，对 js、wasm-gc、native 三个后端分别运行 `moon check --deny-warn`、`moon build` 和 `moon test`，五个模型全部下载（有整模型测试被跳过就判为失败）。lint job 检查 `moon fmt --check`、`moon info` 不改变已提交的 `.mbti` 文件，以及第三方声明。第三个 job 重新生成全部测试数据（见下文），第四个 job 在每个后端上用 200 个随机图跑差分测试（见下一节）。改动记录见 [CHANGELOG.md](CHANGELOG.md)。
+CI（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)）在 Linux、macOS、Windows 上，对 js、wasm-gc、native 三个后端分别运行 `moon check --deny-warn`、`moon build` 和 `moon test`，五个模型全部下载（有整模型测试被跳过就判为失败）。lint job 检查 `moon fmt --check`、`moon info` 不改变已提交的 `.mbti` 文件，第三方声明，以及文档里的算子表、测试合计和版本号与代码一致（`scripts/check_docs.py`）。第三个 job 重新生成全部测试数据（见下文），第四个 job 在每个后端上用 200 个随机图跑差分测试（见下一节）。改动记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 `moon test --target js|wasm-gc|native` 包括：
 

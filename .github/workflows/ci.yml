@@ -10,7 +10,7 @@ defaults:
 
 jobs:
   lint:
-    name: lint (fmt, interfaces, notices)
+    name: lint (fmt, interfaces, notices, docs)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -39,6 +39,9 @@ jobs:
 
       - name: Every third-party data file has a license notice
         run: python3 scripts/check_third_party_notices.py
+
+      - name: Operator tables, test totals and version in the docs match the code
+        run: python3 scripts/check_docs.py
 
   test:
     name: test (${{ matrix.os }}, ${{ matrix.target }})
