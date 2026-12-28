@@ -19,6 +19,8 @@
 moon add sayoi7799/moon_onnx
 ```
 
+用 moonc 1.0.0-rc3（moon 0.1.20261218）测试通过。CI 每次都安装最新版 MoonBit；`moon version --all` 可以查看你本机的版本。
+
 ## 最小示例
 
 一个完整的程序：加载模型，打印输入，运行一次。在新项目里（`moon new myapp && cd myapp && moon add sayoi7799/moon_onnx`），把下面的内容作为 `cmd/main/moon.pkg`：

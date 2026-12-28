@@ -37,6 +37,9 @@ runs on the **js**, **wasm-gc** and **native** backends.
 moon add sayoi7799/moon_onnx
 ```
 
+Tested with moonc 1.0.0-rc3 (moon 0.1.20261218). CI always installs the latest
+MoonBit release; `moon version --all` shows yours.
+
 ## Minimal example
 
 A complete program: load a model, print its input, run it once. In a new
