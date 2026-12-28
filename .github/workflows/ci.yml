@@ -1,8 +1,11 @@
 name: CI
 
+# a pull request is tested once (not again for the push to its branch)
 on:
   push:
+    branches: [master]
   pull_request:
+  workflow_dispatch:
 
 defaults:
   run:
@@ -44,13 +47,18 @@ jobs:
         run: python3 scripts/check_docs.py
 
   test:
-    name: test (${{ matrix.os }}, ${{ matrix.target }})
+    name: test (${{ matrix.os }}, ${{ matrix.targets }})
     needs: lint
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-        target: [wasm-gc, js, native]
+        os: [ubuntu-latest, windows-latest]
+        targets: [wasm-gc, js, native]
+        include:
+          # one macOS job for all three backends: hosted macOS runners are
+          # scarce, and a job that finds none within 15 minutes is cancelled
+          - os: macos-latest
+            targets: wasm-gc js native
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -100,15 +108,20 @@ jobs:
         run: moon update
 
       - name: moon check --deny-warn
-        run: moon check --deny-warn --target ${{ matrix.target }}
+        run: |
+          for t in ${{ matrix.targets }}; do moon check --deny-warn --target $t; done
 
       - name: moon build
-        run: moon build --target ${{ matrix.target }}
+        run: |
+          for t in ${{ matrix.targets }}; do moon build --target $t; done
 
       - name: moon test
         run: |
           set -o pipefail
-          moon test --target ${{ matrix.target }} 2>&1 | tee test.log
+          for t in ${{ matrix.targets }}; do
+            echo "== $t"
+            moon test --target $t 2>&1 | tee -a test.log
+          done
 
       - name: Every model test ran (none skipped)
         run: "! grep -q '^SKIPPED' test.log"
